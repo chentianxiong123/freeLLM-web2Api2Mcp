@@ -248,7 +248,7 @@ async function runHealthCheck() {
     const r = await j('/api/check_all', {method:'POST'});
     const ok = r.ok.map(x => x.name).join('、') || '无';
     const need = r.need.map(x => x.name).join('、') || '无';
-    alert('✅ 已登录: ' + ok + '\n⬜ 需登录: ' + need);
+    alert('✅ 已登录: ' + ok + '\\n⬜ 需登录: ' + need);
   } catch(e) { alert('检查失败: ' + e.message); }
   refresh();
 }
