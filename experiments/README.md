@@ -32,6 +32,7 @@ PYTHONPATH=. ./venv/bin/python -u experiments/search_360_bing.py --out docs/sear
 - **移出视野**：`xdotool windowmove <win> 9999 0` 把窗口移到屏幕外，不占桌面、不抢焦点；搜完 `0 0` 拉回。
   - 环境是 KWin 时 `xdotool set_window --desktop` 不可用（选项未编译），故走屏幕外方案。
   - 窗口 id 用 `xdotool search --pid <chrome_pid>` 拿（Playwright 的 windowId 与 X11 id 不同）。
+- **pid 管理**：脚本自起 Chrome 并记住 `proc.pid`，用完只关自己那个（`terminate`/`kill`）+ 删临时 profile；**不按端口猜 pid**（避免误杀用户正在用的浏览器）。
 - **offscreen 后点击**：元素 offscreen 会导致 Playwright 可见性等待失败，用 `fill(force=True)` + `press("Enter")` 绕过。
 - **风控观察**：CDP 真浏览器 + 拟人鼠标轨迹 + 逐字输入 + 串行低频，实测数次未触发验证码；但样本小，不等于零风控。触发时项目主代码会恢复窗口 + `notify-send` 提示人工处理。
 

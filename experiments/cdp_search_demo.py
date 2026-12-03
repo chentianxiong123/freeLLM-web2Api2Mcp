@@ -1,21 +1,43 @@
-"""实验：CDP 控制真 Chrome 做拟人搜索（移出视野 → 搜索 → 通知 → 拉回）。
+"""实验：自起一个 CDP Chrome → 百度搜索 → 移出视野/拉回 → 通知 → 用完只关自己。
 
-复用已开着的 CDP Chrome（默认 http://127.0.0.1:9222，真指纹/真 cookie，风控最小）。
-窗口移到屏幕外（xdotool），不占当前桌面、不抢焦点；搜完拉回。
-搜索框用 force 绕过 offscreen 可见性检查。
-
-用法：
-    google-chrome --remote-debugging-port=9222 --user-data-dir=/tmp/cdp-demo-profile about:blank &
-    PYTHONPATH=. ./venv/bin/python -u experiments/cdp_search_demo.py
+自己启动 Chrome 并记住 pid（不碰用户正在用的浏览器）。
+独立 user-data-dir + 独立端口，用完 terminate 自己那个进程。
 """
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
+import tempfile
 import time
-from urllib.parse import quote
 
 from playwright.sync_api import sync_playwright
+
+DEFAULT_PORT = 9333
+
+
+def launch_chrome(port: int) -> tuple[subprocess.Popen, str]:
+    """自起一个隔离的 Chrome，返回 (进程, user_data_dir)。"""
+    exe = shutil.which("google-chrome") or shutil.which("chromium") \
+        or shutil.which("chrome")
+    if not exe:
+        raise SystemExit("找不到 chrome/chromium 可执行文件")
+    udir = tempfile.mkdtemp(prefix=f"tutor-exp-{port}-")
+    proc = subprocess.Popen(
+        [exe, f"--remote-debugging-port={port}", f"--user-data-dir={udir}",
+         "--no-first-run", "--no-default-browser-check", "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    # 等 CDP 就绪
+    import urllib.request
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1)
+            break
+        except Exception:
+            time.sleep(0.2)
+    return proc, udir
 
 
 def x11_wid(pid: int) -> str | None:
@@ -34,57 +56,54 @@ def move(pid: int, x: int, y: int) -> bool:
     return r.returncode == 0
 
 
-def find_chrome_pid_by_port(port: int) -> int | None:
-    r = subprocess.run(["pgrep", "-f", f"remote-debugging-port={port}"],
-                       capture_output=True, text=True, timeout=5)
-    ids = [int(x) for x in r.stdout.split() if x.strip().isdigit()]
-    return ids[0] if ids else None
-
-
 def main() -> None:
-    ap = argparse.ArgumentParser(description="CDP 拟人搜索演示")
-    ap.add_argument("--cdp", default="http://127.0.0.1:9222")
-    ap.add_argument("--port", type=int, default=9222)
+    ap = argparse.ArgumentParser(description="CDP 拟人搜索演示（自起隔离 Chrome）")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--query", default="playwright cdp 自动化")
     args = ap.parse_args()
 
-    pid = find_chrome_pid_by_port(args.port)
-    if pid is None:
-        raise SystemExit(f"未找到 --remote-debugging-port={args.port} 的 Chrome")
+    proc, udir = launch_chrome(args.port)
+    chrome_pid = proc.pid  # 记住自己起的这个 pid
+    print(f"已自起 Chrome pid={chrome_pid} port={args.port}")
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{args.port}")
+            ctx = browser.contexts[0] if browser.contexts else browser.new_context()
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(args.cdp)
-        ctx = browser.contexts[0] if browser.contexts else browser.new_context()
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page.goto("https://www.baidu.com",
+                      wait_until="domcontentloaded", timeout=45000)
+            time.sleep(1.0)
 
-        page.goto("https://www.baidu.com", wait_until="domcontentloaded", timeout=45000)
-        time.sleep(1.0)
+            ok = move(chrome_pid, 9999, 0)
+            print(f"[1] 移出视野(屏幕外): {ok}")
 
-        ok = move(pid, 9999, 0)  # 移出视野
-        print(f"[1] 移出视野(屏幕外): {ok}")
+            box = page.locator("#kw").first
+            box.fill(args.query, force=True)
+            box.press("Enter")
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=30000)
+            except Exception:
+                pass
+            time.sleep(2.5)
+            results = page.locator("h3").count()
+            print(f'[2] 搜索完成 标题="{page.title()}" 结果≈{results}')
 
-        box = page.locator("#kw").first
-        box.fill(args.query, force=True)
-        box.press("Enter")
+            subprocess.run(["notify-send", "-u", "low",
+                            "✅ 搜索完成", f'{args.query} · 结果≈{results}条'],
+                           check=False)
+            print("[3] 已发系统通知")
+
+            ok2 = move(chrome_pid, 0, 0)
+            print(f"[4] 拉回桌面: {ok2}")
+    finally:
+        proc.terminate()
         try:
-            page.wait_for_load_state("domcontentloaded", timeout=30000)
+            proc.wait(timeout=5)
         except Exception:
-            pass
-        time.sleep(2.5)
-        results = page.locator("h3").count()
-        first = ""
-        try:
-            first = page.locator("h3").first.inner_text(timeout=3000)
-        except Exception:
-            pass
-        print(f'[2] 搜索完成 标题="{page.title()}" 结果≈{results} 首条="{first}"')
-
-        subprocess.run(["notify-send", "-u", "low",
-                        "✅ 搜索完成", f'{args.query} · 结果≈{results}条'], check=False)
-        print("[3] 已发系统通知")
-
-        ok2 = move(pid, 0, 0)  # 拉回
-        print(f"[4] 拉回桌面: {ok2} —— 请看屏幕")
+            proc.kill()
+        shutil.rmtree(udir, ignore_errors=True)
+        print(f"已关闭自起 Chrome(pid={chrome_pid}) 并清理 {udir}")
 
 
 if __name__ == "__main__":

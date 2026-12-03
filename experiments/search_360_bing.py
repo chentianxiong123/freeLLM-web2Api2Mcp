@@ -10,12 +10,39 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote
 
 from playwright.sync_api import sync_playwright
+
+DEFAULT_PORT = 9334
+
+
+def launch_chrome(port: int) -> tuple[subprocess.Popen, str]:
+    """自起一个隔离的 Chrome，返回 (进程, user_data_dir)。"""
+    exe = shutil.which("google-chrome") or shutil.which("chromium") \
+        or shutil.which("chrome")
+    if not exe:
+        raise SystemExit("找不到 chrome/chromium 可执行文件")
+    udir = tempfile.mkdtemp(prefix=f"tutor-exp-{port}-")
+    proc = subprocess.Popen(
+        [exe, f"--remote-debugging-port={port}", f"--user-data-dir={udir}",
+         "--no-first-run", "--no-default-browser-check", "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    import urllib.request
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1)
+            break
+        except Exception:
+            time.sleep(0.2)
+    return proc, udir
 
 
 def x11_wid(pid: int) -> str | None:
@@ -32,6 +59,13 @@ def move(pid: int, x: int, y: int) -> bool:
     r = subprocess.run(["xdotool", "windowmove", wid, str(x), str(y)],
                        capture_output=True, timeout=5)
     return r.returncode == 0
+
+
+def find_chrome_pid_by_port(port: int) -> int | None:
+    r = subprocess.run(["pgrep", "-f", f"remote-debugging-port={port}"],
+                       capture_output=True, text=True, timeout=5)
+    ids = [int(x) for x in r.stdout.split() if x.strip().isdigit()]
+    return ids[0] if ids else None
 
 
 def find_chrome_pid_by_port(port: int) -> int | None:
@@ -91,24 +125,24 @@ def search(page, engine: str, query: str) -> list[dict]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="360 + Bing 搜索总结")
-    ap.add_argument("--cdp", default="http://127.0.0.1:9222")
-    ap.add_argument("--port", type=int, default=9222)
+    ap = argparse.ArgumentParser(description="360 + Bing 搜索总结（自起隔离 Chrome）")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--query", default="playwright cdp 自动化 浏览器控制")
     ap.add_argument("--out", default="docs/search-360-bing.md")
     args = ap.parse_args()
 
-    pid = find_chrome_pid_by_port(args.port)
     out_path = Path(args.out)
+    proc, udir = launch_chrome(args.port)
+    pid = proc.pid  # 记住自己起的这个 pid
+    print(f"已自起 Chrome pid={pid} port={args.port}")
 
     with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(args.cdp)
+        browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{args.port}")
         ctx = browser.contexts[0] if browser.contexts else browser.new_context()
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
 
-        if pid:
-            move(pid, 9999, 0)
-            time.sleep(0.8)
+        move(pid, 9999, 0)
+        time.sleep(0.8)
 
         results = {}
         for eng in ("360", "bing"):
@@ -119,8 +153,7 @@ def main() -> None:
                 results[eng] = []
                 print(f"[{eng}] 失败: {exc}")
 
-        if pid:
-            move(pid, 0, 0)
+        move(pid, 0, 0)
 
         lines = [f"# 搜索总结：{args.query}", "",
                  f"> 引擎：360 搜索 + Bing · 时间：{time.strftime('%Y-%m-%d %H:%M:%S')}", ""]
@@ -148,6 +181,14 @@ def main() -> None:
             lines.append(f"- {r['title']}")
         out_path.write_text("\n".join(lines), encoding="utf-8")
         print(f"已写入 {out_path}")
+
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        proc.kill()
+    shutil.rmtree(udir, ignore_errors=True)
+    print(f"已关闭自起 Chrome(pid={pid}) 并清理 {udir}")
 
 
 if __name__ == "__main__":
