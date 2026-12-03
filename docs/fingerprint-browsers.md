@@ -62,3 +62,45 @@
 2. 指纹差异：`--user-agent/--lang/--window-size` + `add_init_script` 注入 canvas/WebGL/audio + 伪装
 3. 可选代理 `launch_persistent_context(proxy=...)`
 4. 用 `creepjs`/`browserleaks` 实测差异
+
+---
+
+## 附录：登录态检测方案（待定，勿实现）
+
+> 2026-12-04 | 探索完成，方案太复杂暂不实现。真要多号/大规模时再落地。
+
+### 探查结论：登录信号特征表
+
+| 平台 | 匿名（我们 profile） | 登录（用户 Edge profile） | 最强信号 |
+|---|---|---|---|
+| 豆包 | `flow_cur_user_sec_id` len=**0** | `flow_cur_user_sec_id` len=**104** | localStorage `flow_web_has_login`=`"true"` |
+| 秘塔 | — | 已登录 | localStorage `chat-next-web-store-user` 含 `"login":true` |
+| 智谱 | — | 已登录 | cookie `chatglm_token`(421) + `chatglm_token_expires`(21) |
+| DeepSeek | `smidV2`+thumbcache | **同样匿名** | ❓ 需真登录一次才能确定凭证名 |
+
+### 核心洞察
+
+1. **凭证非空法**：豆包 `flow_cur_user_sec_id` 匿名时 len=0，登录时 len=104 —— 铁证，不可误报
+2. **平台自声明标记**：豆包 `flow_web_has_login`、秘塔 `login:true` —— 最强，但需导航后读 localStorage
+3. **过期预筛**：智谱 `chatglm_token_expires` 平台自己给了过期时间
+4. **过期是服务端状态，本地查不到** —— 必须服务端裁决（访问平台看是否被踢到登录页/弹登录墙）
+
+### 待实现的设计（数据驱动 login_signals）
+
+```json
+"login_signals": [
+  {"type": "storage", "key": "flow_web_has_login", "equals": "true"},
+  {"type": "storage", "key": "chat-next-web-store-user", "contains": "\"login\":true"},
+  {"type": "cookie",  "keys": ["flow_cur_user_sec_id"], "non_empty": true},
+  {"type": "cookie",  "keys": ["sid", "uid"]},
+  {"type": "cookie",  "keys": ["chatglm_token"]},
+  {"type": "cookie_exp", "key": "chatglm_token_expires"}
+]
+```
+
+优先级：`storage`（平台自声明）> `cookie` 非空 > `cookie` expires 预筛 > UI 选择器（兜底）
+判定：**过期检测靠服务端裁决**（访问平台看重定向/登录墙），本地 cookie 只做预筛
+
+### 当前误报 bug（待修）
+
+`check_login` 只用 UI 选择器（`logged_in_selector`），元宝 `[class*="yb-common-nav__ft__avatar"]` 匿名时也存在 → 误报。`state.json` 的 `login.yuanbao=true` 是假的。
