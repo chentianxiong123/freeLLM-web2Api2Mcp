@@ -21,13 +21,17 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from tutor import ask
 from tutor import cookies
 from tutor import login as tutor_login
+from tutor import sessions
 from tutor import tasks
+from tutor.scheduler import scheduler
 from tutor.config import (
+    ROOT,
     get_browser,
     get_cdp_url,
     get_interval,
@@ -39,6 +43,12 @@ from tutor.config import (
 )
 
 app = FastAPI(title="网页LLM 外援老师后台")
+
+# 前端：优先托管 React 构建产物（web/dist），存在则 SPA；否则回退内置 HTML
+WEB_DIST = ROOT / "web" / "dist"
+_web_assets = WEB_DIST / "assets"
+if _web_assets.exists():
+    app.mount("/assets", StaticFiles(directory=str(_web_assets)), name="assets")
 
 # ---------------------------------------------------------------------------
 # 模型
@@ -303,6 +313,10 @@ refresh();
 
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
+    # 若 React 构建产物存在，托管 dist/index.html（SPA）；否则回退内置 HTML
+    idx = WEB_DIST / "index.html"
+    if idx.exists():
+        return idx.read_text(encoding="utf-8")
     return HTML
 
 
@@ -414,6 +428,76 @@ def api_check_all() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 管理控制台 API：会话池 / 调度状态 / 任务日志
+# ---------------------------------------------------------------------------
+
+
+class SessionBindReq(BaseModel):
+    consumer: str
+    platform: str
+    cid: str = ""
+    url: str = ""
+    name: str = ""
+
+
+class SessionReq(BaseModel):
+    consumer: str
+    platform: str
+
+
+@app.get("/api/sessions")
+def api_sessions() -> list[dict]:
+    """会话池列表（管理面板）。"""
+    return sessions.pool.list()
+
+
+@app.post("/api/sessions/bind")
+def api_session_bind(req: SessionBindReq) -> dict:
+    """绑定/覆盖一个会话（强绑定）。"""
+    if not req.cid and not req.url:
+        raise ValueError("cid 或 url 至少一个")
+    return sessions.pool.bind(req.consumer, req.platform, req.cid, req.url, req.name)
+
+
+@app.post("/api/sessions/unbind")
+def api_session_unbind(req: SessionReq) -> dict:
+    """解绑一个会话。"""
+    ok = sessions.pool.unbind(req.consumer, req.platform)
+    return {"ok": ok}
+
+
+@app.post("/api/sessions/clear")
+def api_session_clear() -> dict:
+    """清空整个会话池。"""
+    return {"cleared": sessions.pool.clear()}
+
+
+@app.get("/api/scheduler/status")
+def api_scheduler_status() -> dict:
+    """调度运行态：冷却中平台 + 会话规模 + 队列忙闲。"""
+    st = scheduler.status()
+    # 补上各平台登录态（面板用）
+    plats = {p["key"]: p for p in ask.list_llms()}
+    cooling = {}
+    for k, v in st["cooling"].items():
+        cooling[k] = {"remain": v, "name": plats.get(k, {}).get("name", k)}
+    return {"cooling": cooling, "sessions": st["affinity_sessions"],
+            "queue_busy": st["queue_busy"]}
+
+
+@app.get("/api/tasks")
+def api_tasks() -> list[dict]:
+    """最近任务日志（管理面板）。"""
+    return tasks.task_log()
+
+
+@app.post("/api/tasks/clear")
+def api_tasks_clear() -> dict:
+    """清空任务日志。"""
+    return {"cleared": tasks.task_log_clear()}
+
+
+# ---------------------------------------------------------------------------
 # 入口
 # ---------------------------------------------------------------------------
 
@@ -423,7 +507,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="网页LLM 外援老师后台")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--port", type=int, default=8789)
     args = parser.parse_args()
     uvicorn.run(app, host=args.host, port=args.port)
 

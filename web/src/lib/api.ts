@@ -1,0 +1,106 @@
+// API 类型与客户端（对应 FastAPI 后端 /api/*）
+
+export interface Platform {
+  key: string
+  name: string
+  url: string
+  logged_in: boolean
+  verified: boolean
+  enabled: boolean
+}
+
+export interface Settings {
+  mode: string
+  browser: string
+  cdp: string
+  min_interval: number
+  max_interval: number
+}
+
+export interface BrowserInfo {
+  current: string
+  available: string[]
+}
+
+export interface AskResult {
+  answer: string
+  conversation_id: string
+  platform: string
+  cached: boolean
+}
+
+export interface TaskStatus {
+  status: 'pending' | 'running' | 'done' | 'error'
+  result?: AskResult
+  error?: string
+}
+
+async function j<T>(url: string, opt?: RequestInit): Promise<T> {
+  const r = await fetch(url, opt)
+  if (!r.ok) {
+    const text = await r.text().catch(() => '')
+    throw new Error(text.slice(0, 200) || String(r.status))
+  }
+  return r.json() as Promise<T>
+}
+
+const json = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export interface Session {
+  key: string
+  consumer: string
+  platform: string
+  cid: string
+  url: string
+  name: string
+  last_used: number
+}
+
+export interface SchedulerStatus {
+  cooling: Record<string, { remain: number; name: string }>
+  sessions: number
+  queue_busy: boolean
+}
+
+export interface TaskLog {
+  task_id: string
+  platform: string
+  prompt: string
+  status: string
+  detail: string
+  ts: number
+}
+
+export const api = {
+  platforms: () => j<Platform[]>('/api/platforms'),
+  browser: () => j<BrowserInfo>('/api/browser'),
+  setBrowser: (value: string) => j<BrowserInfo>('/api/browser', json({ value })),
+  settings: () => j<Settings>('/api/settings'),
+  setSettings: (s: Partial<Settings>) => j<Settings>('/api/settings', json(s)),
+  setEnabled: (platform: string, enabled: boolean) =>
+    j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),
+  checkLogin: (key: string) => j<{ key: string; logged_in: boolean }>(`/api/login/check?key=${key}`, { method: 'POST' }),
+  startLogin: (key: string) => j<{ ok: boolean }>(`/api/login/start?key=${key}`, { method: 'POST' }),
+  ask: (platform: string, prompt: string, conversation_id = '') =>
+    j<AskResult>('/api/ask', json({ platform, prompt, conversation_id })),
+  askSubmit: (platform: string, prompt: string, conversation_id = '') =>
+    j<{ task_id: string }>('/api/ask/submit', json({ platform, prompt, conversation_id })),
+  task: (tid: string) => j<TaskStatus>(`/api/task/${tid}`),
+  checkAll: () => j<{ results: unknown[]; ok: unknown[]; need: unknown[] }>('/api/check_all', { method: 'POST' }),
+  exportState: () => j<{ ok: boolean; path: string }>('/api/state/export', { method: 'POST' }),
+  importState: () => j<{ ok: boolean; count: number }>('/api/state/import', { method: 'POST' }),
+  // 管理控制台
+  sessions: () => j<Session[]>('/api/sessions'),
+  sessionBind: (s: { consumer: string; platform: string; cid?: string; url?: string; name?: string }) =>
+    j<Session>('/api/sessions/bind', json(s)),
+  sessionUnbind: (consumer: string, platform: string) =>
+    j<{ ok: boolean }>('/api/sessions/unbind', json({ consumer, platform })),
+  sessionClear: () => j<{ cleared: number }>('/api/sessions/clear', { method: 'POST' }),
+  schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
+  tasks: () => j<TaskLog[]>('/api/tasks'),
+  tasksClear: () => j<{ cleared: number }>('/api/tasks/clear', { method: 'POST' }),
+}

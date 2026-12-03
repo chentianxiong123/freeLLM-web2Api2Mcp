@@ -151,6 +151,10 @@ class WebDriver:
     def resume(self, cid: str) -> None:
         """续聊：跳到会话 URL 并等就绪。"""
         url = self.p.conversation_url_fmt.format(base=self.p.url.rstrip("/"), id=cid)
+        self.goto_session(url)
+
+    def goto_session(self, url: str) -> None:
+        """直接跳到会话真实 URL（持久化池命中时用，不靠模板反推）。"""
         self.page.goto(url, wait_until="domcontentloaded")
         if self.p.ready_selector:
             try:

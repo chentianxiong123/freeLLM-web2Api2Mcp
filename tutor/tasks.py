@@ -74,16 +74,47 @@ def submit(platform: str, prompt: str, consumer: str = "") -> str:
 def _run(tid: str, platform: str, prompt: str, consumer: str) -> None:
     """后台执行：严格串行（scheduler.queue），结果写回 task。"""
     task_store.update(tid, status="running")
+    _log_task(tid, platform, prompt, "running")
     try:
         from tutor.ask import ask_llm
 
         with scheduler.queue:  # 严格串行（绝不并发，与直接 ask 同锁）
             result = ask_llm(platform, prompt, consumer=consumer)
         task_store.update(tid, status="done", result=result)
+        _log_task(tid, platform, prompt, "done",
+                  f"{result.get('platform','')} 完成, 长度{len(result.get('answer',''))}")
     except Exception as exc:  # noqa: BLE001 - 失败写回 task（含平台冷却）
         task_store.update(tid, status="error", error=str(exc))
+        _log_task(tid, platform, prompt, "error", str(exc))
 
 
 def get_task(tid: str) -> dict[str, Any] | None:
     """轮询任务状态：{status: pending/running/done/error, result, error}。"""
     return task_store.get(tid)
+
+
+# ---- 任务日志（管理面板：最近任务 + 错误）----
+_LOG: list[dict] = []
+_LOG_MAX = 100
+_LOG_LOCK = threading.Lock()
+
+
+def _log_task(tid: str, platform: str, prompt: str, status: str, detail: str = "") -> None:
+    with _LOG_LOCK:
+        _LOG.insert(0, {
+            "task_id": tid, "platform": platform, "prompt": prompt[:120],
+            "status": status, "detail": detail[:200], "ts": time.time(),
+        })
+        del _LOG[_LOG_MAX:]
+
+
+def task_log() -> list[dict]:
+    with _LOG_LOCK:
+        return list(_LOG)
+
+
+def task_log_clear() -> int:
+    with _LOG_LOCK:
+        n = len(_LOG)
+        _LOG.clear()
+        return n

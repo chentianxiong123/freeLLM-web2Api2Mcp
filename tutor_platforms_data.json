@@ -204,5 +204,37 @@
     "logged_out_selector": "",
     "answer_selector": "",
     "extra": {}
+  },
+  "metaso": {
+    "name": "秘塔AI搜索",
+    "url": "https://metaso.cn/",
+    "verified": true,
+    "input_selector": "textarea",
+    "pick_largest_input": false,
+    "open_new_chat": true,
+    "new_chat_button_text": "新对话",
+    "new_chat_shortcut": "",
+    "send_selector": "",
+    "send_enter": true,
+    "message_list_selector": "body",
+    "exclude_selectors": [],
+    "generating_selector": "",
+    "anchor_normalize": true,
+    "answer_max_len": 6000,
+    "supports_image": true,
+    "genimage_prefix": "生成图片：",
+    "fallback_stable_rounds": 2,
+    "image_referer": "https://metaso.cn/",
+    "image_id_pattern": "/rc_gen_image/([^?~]+)",
+    "headless": null,
+    "ready_selector": "textarea",
+    "conversation_id_pattern": "(?:conversationId=|/chat/)(\\d+)",
+    "conversation_url_fmt": "{base}/chat/{id}?conversationId={id}",
+    "logged_in_selector": "",
+    "logged_out_selector": "text=登录/注册",
+    "answer_selector": "",
+    "extra": {
+      "arch": "search"
+    }
   }
 }

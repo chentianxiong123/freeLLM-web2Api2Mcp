@@ -129,6 +129,18 @@ class Cooldown:
         with self._lock:
             self._m.pop(platform, None)
 
+    def status(self) -> dict[str, float]:
+        """冷却中的平台 → 剩余秒数（供管理面板）。"""
+        now = time.time()
+        with self._lock:
+            out = {}
+            for p, until in self._m.items():
+                if now < until:
+                    out[p] = round(until - now, 1)
+                else:
+                    del self._m[p]
+            return out
+
 
 # ============ 缓存路由（CacheRoute）============
 class CacheRoute:
@@ -273,6 +285,14 @@ class Scheduler:
     def on_error(self, platform: str, cooldown_sec: float | None = None) -> None:
         """平台错误：冷却该平台（降风控）。"""
         self.cooldown.mark_error(platform, cooldown_sec)
+
+    def status(self) -> dict:
+        """调度运行态（供管理面板）：冷却中 + 缓存规模 + 会话亲和规模。"""
+        return {
+            "cooling": self.cooldown.status(),
+            "affinity_sessions": self.affinity.size(),
+            "queue_busy": not self.queue._lock.locked(),
+        }
 
 
 # 全局调度器实例

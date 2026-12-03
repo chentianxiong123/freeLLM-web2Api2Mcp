@@ -47,8 +47,8 @@ from tutor.lock import ProfileLock
 
 def test_load_providers():
     ps = load_providers()
-    assert len(ps) == 6
-    assert set(ps) == {"doubao", "deepseek", "kimi", "qwen", "zhipu", "yuanbao"}
+    assert len(ps) == 7
+    assert set(ps) == {"doubao", "deepseek", "kimi", "qwen", "zhipu", "yuanbao", "metaso"}
     for key, p in ps.items():
         assert p.url.startswith("http"), f"{key} url"
         assert p.name, f"{key} name"

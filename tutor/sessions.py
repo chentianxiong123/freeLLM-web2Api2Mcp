@@ -1,0 +1,107 @@
+"""持久化会话池：consumer+platform → 会话（cid + 真实 URL），落盘。
+
+「强绑定 session + 持久化」：不像 SessionAffinity（内存、TTL 自动回收、不可查），
+本池把会话映射落到 data/sessions.json，重启/换进程后仍在，且可列/绑/解绑/清空。
+
+条目：
+    {key: {consumer, platform, cid, url, last_used, name}}
+    - cid : 会话 id（从 URL 提取）
+    - url : 会话真实 URL（续接直接 goto，不靠模板反推）
+    - name: 可选会话名（管理面板可见，便于绑定多个会话）
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+from tutor.config import DATA_DIR
+
+SESSIONS_FILE = DATA_DIR / "sessions.json"
+
+
+def _key(consumer: str, platform: str) -> str:
+    return f"{consumer}\x1f{platform}"
+
+
+class SessionPool:
+    """持久化会话池（落盘，线程安全）。"""
+
+    def __init__(self, path: Path = SESSIONS_FILE) -> None:
+        self._path = path
+        self._lock = threading.Lock()
+        self._m: dict[str, dict] = self._load()
+
+    def _load(self) -> dict[str, dict]:
+        try:
+            return json.loads(self._path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - 无文件/损坏 → 空池
+            return {}
+
+    def _save(self) -> None:
+        try:
+            self._path.write_text(
+                json.dumps(self._m, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except Exception:  # noqa: BLE001 - 写失败不阻塞（内存仍可用）
+            pass
+
+    # ---- 查询 ----
+    def get(self, consumer: str, platform: str) -> dict | None:
+        with self._lock:
+            return self._m.get(_key(consumer, platform))
+
+    def list(self) -> list[dict]:
+        with self._lock:
+            out = []
+            for k, v in self._m.items():
+                item = dict(v)
+                item["key"] = k
+                out.append(item)
+            return sorted(out, key=lambda x: x.get("last_used", 0), reverse=True)
+
+    # ---- 写 ----
+    def bind(
+        self, consumer: str, platform: str, cid: str, url: str = "", name: str = ""
+    ) -> dict:
+        with self._lock:
+            k = _key(consumer, platform)
+            self._m[k] = {
+                "consumer": consumer,
+                "platform": platform,
+                "cid": cid,
+                "url": url,
+                "last_used": time.time(),
+                "name": name or self._m.get(k, {}).get("name", ""),
+            }
+            self._save()
+            return dict(self._m[k], key=k)
+
+    def unbind(self, consumer: str, platform: str) -> bool:
+        with self._lock:
+            k = _key(consumer, platform)
+            removed = self._m.pop(k, None)
+            if removed is not None:
+                self._save()
+            return removed is not None
+
+    def clear(self) -> int:
+        with self._lock:
+            n = len(self._m)
+            self._m.clear()
+            self._save()
+            return n
+
+    # ---- 刷新 last_used（命中续接时）----
+    def touch(self, consumer: str, platform: str) -> None:
+        with self._lock:
+            k = _key(consumer, platform)
+            if k in self._m:
+                self._m[k]["last_used"] = time.time()
+                self._save()
+
+
+# 全局池
+pool = SessionPool()
