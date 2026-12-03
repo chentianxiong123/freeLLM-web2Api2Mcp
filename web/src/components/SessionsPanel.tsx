@@ -1,5 +1,11 @@
 import { useState } from 'react'
+import { Trash2, Plus, Link2 } from 'lucide-react'
 import { api, type Platform, type Session } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 interface Props {
   sessions: Session[]
@@ -23,110 +29,127 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
   }
 
   return (
-    <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-base font-semibold">💬 会话池（强绑定 + 持久化）</h2>
-        <button
-          className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-[13px] hover:border-[var(--err)]"
-          onClick={async () => {
-            if (!confirm('清空全部会话绑定？')) return
-            await api.sessionClear()
-            refresh()
-          }}
-        >
-          清空
-        </button>
-      </div>
+    <div className="space-y-5">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Link2 className="h-4 w-4" /> 绑定会话
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              className="w-[120px]"
+              placeholder="consumer"
+              value={consumer}
+              onChange={(e) => setConsumer(e.target.value)}
+            />
+            <select
+              className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+            >
+              <option value="">选平台</option>
+              {plats.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <Input
+              className="w-[120px]"
+              placeholder="名称(可选)"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Input
+              className="min-w-[240px] flex-1"
+              placeholder="会话 URL（续接直跳）"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+            <Button onClick={bind} className="gap-1.5">
+              <Plus className="h-4 w-4" /> 绑定
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
-      {/* 绑定表单 */}
-      <div className="mb-5 rounded-xl border border-[var(--line)] bg-[var(--card)] p-4">
-        <h3 className="mb-3 text-sm font-semibold text-[var(--mut)]">绑定会话</h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            className="w-[120px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-sm"
-            placeholder="consumer"
-            value={consumer}
-            onChange={(e) => setConsumer(e.target.value)}
-          />
-          <select
-            className="rounded-lg border border-[var(--line)] bg-[var(--card)] px-3 py-2 text-sm"
-            value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <CardTitle className="flex items-center gap-2">
+            <MessagesSquareIcon /> 会话池（强绑定 + 持久化）
+          </CardTitle>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              if (!confirm('清空全部会话绑定？')) return
+              await api.sessionClear()
+              refresh()
+            }}
           >
-            <option value="">选平台</option>
-            {plats.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <input
-            className="w-[120px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-sm"
-            placeholder="名称(可选)"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <input
-            className="min-w-[240px] flex-1 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-sm"
-            placeholder="会话 URL（续接直跳）"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          <button
-            className="rounded-lg border border-[var(--line)] px-3.5 py-2 text-sm hover:border-[var(--acc)]"
-            onClick={bind}
-          >
-            绑定
-          </button>
-        </div>
-      </div>
-
-      {/* 列表 */}
-      <div className="overflow-hidden rounded-xl border border-[var(--line)]">
-        <table className="w-full text-sm">
-          <thead className="bg-[var(--card)] text-left text-xs text-[var(--mut)]">
-            <tr>
-              <th className="px-4 py-2.5">名称</th>
-              <th className="px-4 py-2.5">consumer</th>
-              <th className="px-4 py-2.5">平台</th>
-              <th className="px-4 py-2.5">会话 URL</th>
-              <th className="px-4 py-2.5">最近使用</th>
-              <th className="px-4 py-2.5">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sessions.length === 0 && (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-[var(--mut)]">
-                  暂无会话绑定
-                </td>
-              </tr>
-            )}
-            {sessions.map((s) => (
-              <tr key={s.key} className="border-t border-[var(--line)]">
-                <td className="px-4 py-2">{s.name || '—'}</td>
-                <td className="px-4 py-2">{s.consumer}</td>
-                <td className="px-4 py-2">{s.platform}</td>
-                <td className="max-w-[300px] truncate px-4 py-2 text-[var(--mut)]">{s.url}</td>
-                <td className="px-4 py-2 text-[var(--mut)]">
-                  {new Date(s.last_used * 1000).toLocaleString()}
-                </td>
-                <td className="px-4 py-2">
-                  <button
-                    className="text-xs text-[var(--err)] hover:underline"
-                    onClick={async () => {
-                      await api.sessionUnbind(s.consumer, s.platform)
-                      refresh()
-                    }}
-                  >
-                    解绑
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            <Trash2 className="h-4 w-4" /> 清空
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>名称</TableHead>
+                <TableHead>consumer</TableHead>
+                <TableHead>平台</TableHead>
+                <TableHead>会话 URL</TableHead>
+                <TableHead>最近使用</TableHead>
+                <TableHead>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sessions.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                    暂无会话绑定
+                  </TableCell>
+                </TableRow>
+              )}
+              {sessions.map((s) => (
+                <TableRow key={s.key}>
+                  <TableCell>
+                    <Badge variant="outline">{s.name || '—'}</Badge>
+                  </TableCell>
+                  <TableCell>{s.consumer}</TableCell>
+                  <TableCell>{s.platform}</TableCell>
+                  <TableCell className="max-w-[300px] truncate text-muted-foreground">{s.url}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {new Date(s.last_used * 1000).toLocaleString()}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      onClick={async () => {
+                        await api.sessionUnbind(s.consumer, s.platform)
+                        refresh()
+                      }}
+                    >
+                      解绑
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
+  )
+}
+
+function MessagesSquareIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
   )
 }

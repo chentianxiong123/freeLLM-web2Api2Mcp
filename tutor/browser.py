@@ -162,9 +162,9 @@ def notify_captcha(platform: str) -> None:
 def notify_done(platform: str, ok: bool = True) -> None:
     """任务完成/失败通知（低优先级，不打扰）。"""
     if ok:
-        _notify("✅ 外援老师已回答", f"{platform} 回答完成。", urgency="low")
+        _notify("✅ Web2MCP 已回答", f"{platform} 回答完成。", urgency="low")
     else:
-        _notify("❌ 外援老师调用失败", f"{platform} 调用失败。", urgency="low")
+        _notify("❌ Web2MCP 调用失败", f"{platform} 调用失败。", urgency="low")
 
 
 def minimize_window(page) -> None:

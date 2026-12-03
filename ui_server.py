@@ -1,4 +1,4 @@
-"""自建 Web 后台 —— 控制网页版 LLM 核心层（外援老师 MCP 底座）。
+"""自建 Web 后台 —— Web2MCP 控制台（网页版 LLM → MCP 控制面）。
 
 基于 WebLLMRelay 核心层（webllmrelay 包）重建的简洁 UI，自己控制：
 
@@ -42,7 +42,7 @@ from tutor.config import (
     set_mode,
 )
 
-app = FastAPI(title="网页LLM 外援老师后台")
+app = FastAPI(title="Web2MCP 控制台")
 
 # 前端：优先托管 React 构建产物（web/dist），存在则 SPA；否则回退内置 HTML
 WEB_DIST = ROOT / "web" / "dist"
@@ -94,7 +94,7 @@ HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>网页LLM 外援老师后台</title>
+<title>Web2MCP 控制台</title>
 <style>
   :root { --bg:#0f1115; --card:#171a21; --line:#2a2f3a; --tx:#e6e8ee; --mut:#8b93a3;
           --ok:#2fbf71; --warn:#e6a23c; --err:#e35d5d; --acc:#4a8cff; }
@@ -136,7 +136,7 @@ HTML = """<!doctype html>
 </head>
 <body>
 <header>
-  <h1>🧑‍🏫 网页LLM 外援老师后台</h1>
+  <h1>🧑‍🏫 Web2MCP 控制台</h1>
   <span class="sub">核心层 = WebLLMRelay（AGPL-3.0）· 浏览器复用本机不下载</span>
 </header>
 <main>
@@ -166,7 +166,7 @@ HTML = """<!doctype html>
   </div>
   <div class="grid" id="grid"><div class="card">加载中…</div></div>
 </main>
-<footer>外援老师 MCP 底座 · 自建 UI · 登录后用「检测」确认 · 测试提问验证可用</footer>
+<footer>Web2MCP 控制台 · MCP 控制面 · 仅管理不承载对话</footer>
 
 <script>
 let PLATS = [];
@@ -505,7 +505,7 @@ def api_tasks_clear() -> dict:
 def main() -> None:
     import uvicorn
 
-    parser = argparse.ArgumentParser(description="网页LLM 外援老师后台")
+    parser = argparse.ArgumentParser(description="Web2MCP 控制台")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8789)
     args = parser.parse_args()

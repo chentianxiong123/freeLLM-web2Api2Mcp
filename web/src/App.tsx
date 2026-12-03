@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { cn } from '@/lib/utils'
+import { Activity, Bot, MessagesSquare, ScrollText, Settings } from 'lucide-react'
 import { api, type Platform, type Session, type SchedulerStatus, type TaskLog } from '@/lib/api'
-import PlatformCard from '@/components/PlatformCard'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import OverviewTab from '@/components/OverviewTab'
 import SessionsPanel from '@/components/SessionsPanel'
-
-type Tab = 'overview' | 'sessions' | 'tasks' | 'settings'
+import SettingsPanel from '@/components/SettingsPanel'
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('overview')
   const [plats, setPlats] = useState<Platform[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
   const [sched, setSched] = useState<SchedulerStatus | null>(null)
   const [tasks, setTasks] = useState<TaskLog[]>([])
-  const [busy, setBusy] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -33,7 +35,7 @@ export default function App() {
 
   useEffect(() => {
     refresh()
-    const iv = setInterval(refresh, 5000) // 管理台：5s 自动刷新运行态
+    const iv = setInterval(refresh, 5000)
     return () => clearInterval(iv)
   }, [refresh])
 
@@ -42,263 +44,123 @@ export default function App() {
     refresh()
   }
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'overview', label: '📊 总览' },
-    { id: 'sessions', label: '💬 会话' },
-    { id: 'tasks', label: '📜 任务' },
-    { id: 'settings', label: '⚙️ 设置' },
-  ]
-
   return (
     <div className="min-h-screen">
-      <header className="flex items-center gap-3 border-b border-[var(--line)] px-7 py-4">
-        <h1 className="text-lg font-semibold">🧑‍🏫 外援老师管理台</h1>
-        <span className="text-[13px] text-[var(--mut)]">MCP 控制面 · 仅管理，不承载对话</span>
-        <nav className="ml-auto flex gap-1">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                'rounded-lg px-3.5 py-2 text-sm',
-                tab === t.id
-                  ? 'bg-[var(--acc)]/15 text-[var(--acc)]'
-                  : 'text-[var(--mut)] hover:bg-[var(--card)]',
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
+      <header className="border-b">
+        <div className="mx-auto flex max-w-[1200px] items-center gap-3 px-5 py-4">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15">
+            <Bot className="h-5 w-5 text-primary" />
+          </div>
+          <div>
+            <h1 className="text-base font-semibold leading-tight">Web2MCP 控制台</h1>
+            <p className="text-xs text-muted-foreground">网页版 LLM → MCP 工具 · 管理面</p>
+          </div>
+          <div className="ml-auto">
+            <Badge variant="outline" className="gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              MCP 控制面
+            </Badge>
+          </div>
+        </div>
       </header>
 
       <main className="mx-auto max-w-[1200px] px-5 py-6">
-        {tab === 'overview' && (
-          <div>
-            <StatusBar sched={sched} plats={plats} />
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {plats.map((p) => (
-                <PlatformCard
-                  key={p.key}
-                  platform={p}
-                  onToggle={onToggle}
-                  busy={busy}
-                  setBusy={setBusy}
-                  refresh={refresh}
-                />
-              ))}
-            </div>
-          </div>
-        )}
+        <Tabs defaultValue="overview">
+          <TabsList className="mb-5">
+            <TabsTrigger value="overview" className="gap-1.5">
+              <Activity className="h-4 w-4" /> 总览
+            </TabsTrigger>
+            <TabsTrigger value="sessions" className="gap-1.5">
+              <MessagesSquare className="h-4 w-4" /> 会话
+            </TabsTrigger>
+            <TabsTrigger value="tasks" className="gap-1.5">
+              <ScrollText className="h-4 w-4" /> 任务
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="gap-1.5">
+              <Settings className="h-4 w-4" /> 设置
+            </TabsTrigger>
+          </TabsList>
 
-        {tab === 'sessions' && (
-          <SessionsPanel sessions={sessions} plats={plats} refresh={refresh} />
-        )}
+          <TabsContent value="overview">
+            <OverviewTab plats={plats} sched={sched} onToggle={onToggle} refresh={refresh} />
+          </TabsContent>
 
-        {tab === 'tasks' && (
-          <TasksPanel tasks={tasks} refresh={refresh} />
-        )}
+          <TabsContent value="sessions">
+            <SessionsPanel sessions={sessions} plats={plats} refresh={refresh} />
+          </TabsContent>
 
-        {tab === 'settings' && <SettingsPanel refresh={refresh} />}
+          <TabsContent value="tasks">
+            <TasksPanel tasks={tasks} refresh={refresh} />
+          </TabsContent>
+
+          <TabsContent value="settings">
+            <SettingsPanel refresh={refresh} />
+          </TabsContent>
+        </Tabs>
       </main>
-    </div>
-  )
-}
-
-function StatusBar({ sched, plats }: { sched: SchedulerStatus | null; plats: Platform[] }) {
-  const logged = plats.filter((p) => p.logged_in).length
-  const enabled = plats.filter((p) => p.enabled).length
-  const cooling = Object.keys(sched?.cooling ?? {}).length
-  return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <Stat label="平台总数" value={plats.length} />
-      <Stat label="已登录" value={logged} ok={logged > 0} />
-      <Stat label="已启用" value={enabled} ok={enabled > 0} />
-      <Stat label="冷却中" value={cooling} warn={cooling > 0} />
-    </div>
-  )
-}
-
-function Stat({ label, value, ok, warn }: { label: string; value: number; ok?: boolean; warn?: boolean }) {
-  return (
-    <div className="rounded-xl border border-[var(--line)] bg-[var(--card)] p-4">
-      <div className="text-xs text-[var(--mut)]">{label}</div>
-      <div
-        className={cn(
-          'mt-1 text-2xl font-semibold',
-          ok ? 'text-[var(--ok)]' : warn ? 'text-[var(--warn)]' : '',
-        )}
-      >
-        {value}
-      </div>
     </div>
   )
 }
 
 function TasksPanel({ tasks, refresh }: { tasks: TaskLog[]; refresh: () => void }) {
   return (
-    <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-base font-semibold">📜 任务日志</h2>
-        <button
-          className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-[13px] hover:border-[var(--err)]"
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <CardTitle className="flex items-center gap-2">
+          <ScrollText className="h-4 w-4" /> 任务日志
+        </CardTitle>
+        <Button
+          variant="outline"
+          size="sm"
           onClick={async () => {
             await api.tasksClear()
             refresh()
           }}
         >
           清空
-        </button>
-      </div>
-      <div className="overflow-hidden rounded-xl border border-[var(--line)]">
-        <table className="w-full text-sm">
-          <thead className="bg-[var(--card)] text-left text-xs text-[var(--mut)]">
-            <tr>
-              <th className="px-4 py-2.5">时间</th>
-              <th className="px-4 py-2.5">平台</th>
-              <th className="px-4 py-2.5">提示词</th>
-              <th className="px-4 py-2.5">状态</th>
-              <th className="px-4 py-2.5">详情</th>
-            </tr>
-          </thead>
-          <tbody>
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>时间</TableHead>
+              <TableHead>平台</TableHead>
+              <TableHead>提示词</TableHead>
+              <TableHead>状态</TableHead>
+              <TableHead>详情</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {tasks.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-[var(--mut)]">
+              <TableRow>
+                <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
                   暂无任务
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
             {tasks.map((t) => (
-              <tr key={t.task_id} className="border-t border-[var(--line)]">
-                <td className="px-4 py-2 text-[var(--mut)]">
+              <TableRow key={t.task_id}>
+                <TableCell className="text-muted-foreground">
                   {new Date(t.ts * 1000).toLocaleTimeString()}
-                </td>
-                <td className="px-4 py-2">{t.platform}</td>
-                <td className="max-w-[280px] truncate px-4 py-2">{t.prompt}</td>
-                <td className="px-4 py-2">
-                  <StatusBadge status={t.status} />
-                </td>
-                <td className="max-w-[240px] truncate px-4 py-2 text-[var(--mut)]">{t.detail}</td>
-              </tr>
+                </TableCell>
+                <TableCell>{t.platform}</TableCell>
+                <TableCell className="max-w-[280px] truncate">{t.prompt}</TableCell>
+                <TableCell>
+                  <Badge
+                    variant={
+                      t.status === 'done' ? 'success' : t.status === 'error' ? 'destructive' : 'secondary'
+                    }
+                  >
+                    {t.status}
+                  </Badge>
+                </TableCell>
+                <TableCell className="max-w-[240px] truncate text-muted-foreground">{t.detail}</TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    done: 'text-[var(--ok)]',
-    error: 'text-[var(--err)]',
-    running: 'text-[var(--acc)]',
-    pending: 'text-[var(--mut)]',
-  }
-  return <span className={cn('text-xs', map[status] ?? '')}>{status}</span>
-}
-
-function SettingsPanel({ refresh }: { refresh: () => void }) {
-  const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number } | null>(null)
-  const [browser, setBrowser] = useState<string>('')
-  const [browsers, setBrowsers] = useState<string[]>([])
-
-  useEffect(() => {
-    api.settings().then(setS)
-    api.browser().then((b) => {
-      setBrowser(b.current)
-      setBrowsers(b.available)
-    })
-  }, [])
-
-  return (
-    <div className="max-w-2xl space-y-5">
-      <h2 className="text-base font-semibold">⚙️ 设置</h2>
-      <Section title="浏览器">
-        <div className="flex items-center gap-2">
-          <select
-            value={browser}
-            onChange={(e) => setBrowser(e.target.value)}
-            className="rounded-lg border border-[var(--line)] bg-[var(--card)] px-3.5 py-2 text-sm"
-          >
-            {browsers.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-          <button
-            className="rounded-lg border border-[var(--line)] px-3.5 py-2 text-sm hover:border-[var(--acc)]"
-            onClick={async () => {
-              await api.setBrowser(browser)
-              refresh()
-            }}
-          >
-            切换
-          </button>
-        </div>
-      </Section>
-      <Section title="运行模式">
-        {s && (
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={s.mode}
-              onChange={(e) => setS({ ...s, mode: e.target.value })}
-              className="rounded-lg border border-[var(--line)] bg-[var(--card)] px-3.5 py-2 text-sm"
-            >
-              <option value="persistent">persistent（自带 profile）</option>
-              <option value="cdp">cdp（连真浏览器）</option>
-            </select>
-            <input
-              className="w-[220px] rounded-lg border border-[var(--line)] bg-[var(--card)] px-3 py-2 text-sm"
-              placeholder="CDP 地址 http://127.0.0.1:9222"
-              value={s.cdp}
-              onChange={(e) => setS({ ...s, cdp: e.target.value })}
-            />
-            <button
-              className="rounded-lg border border-[var(--line)] px-3.5 py-2 text-sm hover:border-[var(--acc)]"
-              onClick={async () => {
-                await api.setSettings({ mode: s.mode, cdp: s.cdp })
-                refresh()
-              }}
-            >
-              保存模式
-            </button>
-          </div>
-        )}
-      </Section>
-      <Section title="登录态">
-        <div className="flex gap-2">
-          <button
-            className="rounded-lg border border-[var(--line)] px-3.5 py-2 text-sm hover:border-[var(--acc)]"
-            onClick={async () => {
-              const r = await api.exportState()
-              alert('已导出: ' + r.path)
-            }}
-          >
-            导出
-          </button>
-          <button
-            className="rounded-lg border border-[var(--line)] px-3.5 py-2 text-sm hover:border-[var(--acc)]"
-            onClick={async () => {
-              const r = await api.importState()
-              alert('已注入 ' + r.count + ' 个 cookie')
-            }}
-          >
-            导入
-          </button>
-        </div>
-      </Section>
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-[var(--line)] bg-[var(--card)] p-4">
-      <h3 className="mb-3 text-sm font-semibold text-[var(--mut)]">{title}</h3>
-      {children}
-    </div>
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
   )
 }

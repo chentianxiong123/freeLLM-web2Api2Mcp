@@ -1,6 +1,6 @@
-# freeLLM-web2Api2Mcp
+# Web2MCP
 
-> **v3 主线：Web 搜索 MCP + 外援老师 MCP**（2026-11-08 起）。
+> **v3 主线：Web 搜索 MCP + Web2MCP MCP**（2026-11-08 起）。
 
 ## 版本状态
 
@@ -8,14 +8,14 @@
 |---|---|---|
 | **v1** | DeepSeek/Qwen 网页端 → OpenAI API 代理 | 🪦 已归档（见 LEGACY.md） |
 | **v2** | 同一项目改造为 MCP Server | 🪦 已归档 |
-| **v3（当前）** | **原创「外援老师」核心 + 自建 Web 后台 + MCP 工具** | 🟢 当前主线 |
+| **v3（当前）** | **原创 Web2MCP 核心 + 自建管理台 + MCP 工具** | 🟢 当前主线 |
 
 v1/v2 历史与贡献全部保留（63 commits，2 位贡献者），详见 [LEGACY.md](./LEGACY.md)。
 
 ## v3 是什么
 
 把**国内网页版大模型**（豆包 / DeepSeek / Kimi / 通义千问 / 智谱清言 / 腾讯元宝）包装成
-**MCP 工具**，供 coding agent 当「外援老师」调用——拿评审、教学、第二意见。
+**MCP 工具**，供 coding agent 调用——拿评审、教学、第二意见。
 
 **联网搜索 = 提示词工程**：让模型自己搜，不接搜索 API、不抓正文。
 

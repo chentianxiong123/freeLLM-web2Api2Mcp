@@ -1,6 +1,6 @@
-"""MCP 工具：把网页版大模型包装成「外援老师」工具。
+"""MCP 工具：把网页版大模型包装成 Web2MCP 工具。
 
-暴露给 coding agent 调用：提问（外援老师）/ 列平台。
+暴露给 coding agent 调用：提问 / 列平台。
 transport 支持 stdio 与 streamable-http。
 """
 
@@ -12,12 +12,12 @@ from mcp.server.mcpserver import MCPServer
 
 from tutor import ask
 
-mcp = MCPServer("tutor")
+mcp = MCPServer("web2mcp")
 
 
 @mcp.tool()
 def ask_web_llm(platform: str, prompt: str, conversation_id: str = "") -> str:
-    """向网页版大模型（外援老师）提问，返回回答文本。
+    """向网页版大模型提问，返回回答文本。
 
     Args:
         platform: 平台 key（doubao/deepseek/kimi/qwen/zhipu/yuanbao），或 "auto" 自动挑可用。
