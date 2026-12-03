@@ -385,6 +385,55 @@ def api_import_state() -> dict:
     return {"ok": True, "count": n}
 
 
+# ---------- 细颗粒度：per-platform 登录态面板 ----------
+
+
+@app.get("/api/state/platforms")
+def api_state_platforms() -> dict:
+    """按平台归类当前 cookie（面板列表数据）。"""
+    return {"ok": True, "platforms": list(cookies.platform_cookie_map().values())}
+
+
+@app.post("/api/state/export-platform")
+def api_export_platform(key: str) -> dict:
+    return cookies.export_platform(key)
+
+
+@app.post("/api/state/import-platform")
+def api_import_platform(key: str) -> dict:
+    try:
+        n = cookies.import_platform(key)
+        return {"ok": True, "count": n}
+    except FileNotFoundError as e:
+        return {"ok": False, "error": str(e)}
+
+
+class CookieDeleteReq(BaseModel):
+    key: str
+    name: str
+    domain: str
+
+
+@app.post("/api/state/cookie/delete")
+def api_cookie_delete(req: CookieDeleteReq) -> dict:
+    cookies.delete_cookie(req.key, req.name, req.domain)
+    return {"ok": True}
+
+
+class CookieAddReq(BaseModel):
+    key: str
+    name: str
+    value: str
+    domain: str
+    path: str = "/"
+
+
+@app.post("/api/state/cookie/add")
+def api_cookie_add(req: CookieAddReq) -> dict:
+    cookies.add_cookie(req.key, req.name, req.value, req.domain, req.path)
+    return {"ok": True}
+
+
 @app.post("/api/login/start")
 def api_login_start(key: str, mode: str = "login") -> dict:
     """起 login_worker 子进程，弹「系统 Chrome」登录窗口。"""

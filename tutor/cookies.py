@@ -11,11 +11,13 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import urlparse
 
 from tutor.browser import BrowserSession
-from tutor.config import DATA_DIR
+from tutor.config import DATA_DIR, load_providers
 
 DEFAULT_EXPORT = DATA_DIR / "login_state_export.json"
+STATE_DIR = DATA_DIR / "state"  # per-platform 导出目录
 
 
 def export_state(path: str = "") -> str:
@@ -46,3 +48,107 @@ def get_cookies(domain: str = "") -> list[dict]:
     if domain:
         cookies = [c for c in cookies if domain in c.get("domain", "")]
     return cookies
+
+
+# ---------- 细颗粒度：按平台归类/导出/导入/增删 ----------
+
+
+def _host(url: str) -> str:
+    return urlparse(url).netloc.lower()
+
+
+def _match(cdomain: str, host: str) -> bool:
+    """cookie 域与平台 host 是否匹配（含子域）。"""
+    c = cdomain.lstrip('.').lower()
+    h = host.lower()
+    if not c or not h:
+        return False
+    return c == h or c.endswith('.' + h) or h.endswith('.' + c)
+
+
+def platform_cookie_map() -> dict[str, dict]:
+    """按平台归类当前 cookie。返回 {key: {platform, cookies, domains}}。
+
+    一个 cookie 可能属多个平台（如 .tencent.com），取 host 最长匹配优先。
+    """
+    providers = load_providers()
+    bs = BrowserSession()
+    with bs.session() as ctx:
+        all_cookies = ctx.cookies()
+    result: dict[str, dict] = {}
+    for key, p in providers.items():
+        host = _host(p.url)
+        matched = [c for c in all_cookies if _match(c.get("domain", ""), host)]
+        # 剔除被更具体的平台“占走”的 cookie（host 更长者优先）
+        own = []
+        for c in matched:
+            cd = c.get("domain", "").lstrip('.').lower()
+            if any(
+                _host(q.url) != host
+                and _match(cd, _host(q.url))
+                and len(_host(q.url)) > len(host)
+                for q in providers.values()
+            ):
+                continue
+            own.append(c)
+        result[key] = {
+            "platform": key,
+            "name": p.name,
+            "host": host,
+            "count": len(own),
+            "cookies": [{"name": c["name"], "domain": c.get("domain", ""), "path": c.get("path", "/"),
+                          "expires": c.get("expires"), "value_len": len(c.get("value", ""))}
+                         for c in own],
+        }
+    return result
+
+
+def _cookie_path(key: str) -> str:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    return str(STATE_DIR / f"{key}.json")
+
+
+def export_platform(key: str) -> dict:
+    """导出单个平台的登录态（storage_state 格式），返回 {path, count}。"""
+    providers = load_providers()
+    host = _host(providers[key].url)
+    bs = BrowserSession()
+    with bs.session() as ctx:
+        own = [c for c in ctx.cookies() if _match(c.get("domain", ""), host)]
+        path = _cookie_path(key)
+        ctx.storage_state(path=path)
+        # storage_state 只存页面访问过的域，我们只关心平台域
+    return {"ok": True, "path": path, "count": len(own), "host": host}
+
+
+def import_platform(key: str) -> int:
+    """从 per-platform 导出文件注入登录态，返回注入 cookie 数。"""
+    path = _cookie_path(key)
+    if not __import__("os").path.exists(path):
+        raise FileNotFoundError(f"无导出文件: {path}")
+    data = json.loads(open(path, encoding="utf-8").read())
+    cs = data.get("cookies", [])
+    bs = BrowserSession()
+    with bs.session() as ctx:
+        if cs:
+            ctx.add_cookies(cs)
+    return len(cs)
+
+
+def delete_cookie(key: str, name: str, domain: str) -> bool:
+    """删除平台下某个 cookie。"""
+    bs = BrowserSession()
+    with bs.session() as ctx:
+        ctx.remove_cookies([{"name": name, "domain": domain}])
+    return True
+
+
+def add_cookie(key: str, name: str, value: str, domain: str, path: str = "/") -> bool:
+    """手动加一个 cookie。"""
+    bs = BrowserSession()
+    with bs.session() as ctx:
+        ctx.add_cookies([{
+            "name": name, "value": value, "domain": domain, "path": path,
+            "httpOnly": False, "secure": False, "sameSite": "Lax",
+        }])
+    return True

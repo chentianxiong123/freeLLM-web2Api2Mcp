@@ -75,6 +75,15 @@ export interface TaskLog {
   ts: number
 }
 
+/** 平台级 cookie 明细（细颗粒度登录态面板） */
+export interface PlatformCookieInfo {
+  platform: string
+  name: string
+  host: string
+  count: number
+  cookies: { name: string; domain: string; path: string; expires: number | null; value_len: number }[]
+}
+
 export const api = {
   platforms: () => j<Platform[]>('/api/platforms'),
   browser: () => j<BrowserInfo>('/api/browser'),
@@ -103,4 +112,14 @@ export const api = {
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   tasks: () => j<TaskLog[]>('/api/tasks'),
   tasksClear: () => j<{ cleared: number }>('/api/tasks/clear', { method: 'POST' }),
+  // 细颗粒度：per-platform 登录态
+  statePlatforms: () => j<{ ok: boolean; platforms: PlatformCookieInfo[] }>('/api/state/platforms'),
+  exportPlatform: (key: string) =>
+    j<{ ok: boolean; path: string; count: number }>(`/api/state/export-platform?key=${key}`, { method: 'POST' }),
+  importPlatform: (key: string) =>
+    j<{ ok: boolean; count: number; error?: string }>(`/api/state/import-platform?key=${key}`, { method: 'POST' }),
+  cookieDelete: (key: string, name: string, domain: string) =>
+    j<{ ok: boolean }>('/api/state/cookie/delete', json({ key, name, domain })),
+  cookieAdd: (key: string, name: string, value: string, domain: string, path = '/') =>
+    j<{ ok: boolean }>('/api/state/cookie/add', json({ key, name, value, domain, path })),
 }

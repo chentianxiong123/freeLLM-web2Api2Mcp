@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Download, Upload, Save, Monitor, Database } from 'lucide-react'
+import { Download, Upload, Save, Monitor, Database, KeyRound } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import LoginStateDialog from '@/components/LoginStateDialog'
 
 export default function SettingsPanel({ refresh }: { refresh: () => void }) {
   const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number } | null>(null)
   const [browser, setBrowser] = useState<string>('')
   const [browsers, setBrowsers] = useState<string[]>([])
+  const [dialogOpen, setDialogOpen] = useState(false)
 
   useEffect(() => {
     api.settings().then(setS)
@@ -93,34 +95,39 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Database className="h-4 w-4" /> 登录态
+            <KeyRound className="h-4 w-4" /> 登录态
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button className="gap-1.5" onClick={() => setDialogOpen(true)}>
+              <Database className="h-4 w-4" /> 管理登录态（细颗粒度）
+            </Button>
             <Button
               variant="outline"
               className="gap-1.5"
               onClick={async () => {
                 const r = await api.exportState()
-                alert('已导出: ' + r.path)
+                alert('已整包导出: ' + r.path)
               }}
             >
-              <Download className="h-4 w-4" /> 导出
+              <Download className="h-4 w-4" /> 整包导出
             </Button>
             <Button
               variant="outline"
               className="gap-1.5"
               onClick={async () => {
                 const r = await api.importState()
-                alert('已注入 ' + r.count + ' 个 cookie')
+                alert('已整包注入 ' + r.count + ' 个 cookie')
               }}
             >
-              <Upload className="h-4 w-4" /> 导入
+              <Upload className="h-4 w-4" /> 整包导入
             </Button>
           </div>
         </CardContent>
       </Card>
+
+      <LoginStateDialog open={dialogOpen} onOpenChange={setDialogOpen} />
     </div>
   )
 }
