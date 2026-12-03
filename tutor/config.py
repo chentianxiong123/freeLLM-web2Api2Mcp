@@ -36,6 +36,7 @@ class Provider:
     send_enter: bool = True
     send_selector: str = ""
     message_list_selector: str = ""
+    last_message_only: bool = False
     exclude_selectors: tuple = ()
     generating_selector: str = '[class*="loading" i]'
     anchor_normalize: bool = True

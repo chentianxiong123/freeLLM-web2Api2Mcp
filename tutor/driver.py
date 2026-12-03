@@ -190,10 +190,13 @@ class WebDriver:
             return ""
         try:
             els = self.page.locator(self.p.message_list_selector)
-            if els.count() == 0:
+            n = els.count()
+            if n == 0:
                 return ""
+            # last_message_only：只取最后一个（秘塔等多轮会话，避免历史答案污染）
+            start = n - 1 if self.p.last_message_only else 0
             txt = ""
-            for i in range(els.count()):
+            for i in range(start, n):
                 txt += els.nth(i).inner_text() + "\n"
             return self._normalize(txt)
         except Exception:  # noqa: BLE001
@@ -201,7 +204,9 @@ class WebDriver:
 
     def _normalize(self, text: str) -> str:
         if self.p.anchor_normalize:
-            return re.sub(r"\s+", " ", text).strip()
+            text = re.sub(r"\s+", " ", text).strip()
+        # 清掉空括号（秘塔引用角标被清空后的残留）
+        text = re.sub(r"[（(]\s*[)）]", "", text)
         return text
 
     def _detect_captcha(self) -> bool:
