@@ -52,9 +52,18 @@ class WebDriver:
                 continue
             seen.add(sel)
             loc = self.page.locator(sel)
-            if loc.count() == 0:
+            count = loc.count()
+            if count == 0:
                 continue
-            if self.p.pick_largest_input and loc.count() > 1:
+            # 优先可见候选（跳过隐藏/错误元素，如 appkey 注入的 textarea）
+            for i in range(min(count, 15)):
+                c = loc.nth(i)
+                try:
+                    if c.is_visible():
+                        return c
+                except Exception:  # noqa: BLE001 - 元素可能已 detach
+                    continue
+            if self.p.pick_largest_input and count > 1:
                 return self._largest(loc)
             return loc.first
         return None
@@ -89,19 +98,53 @@ class WebDriver:
         except Exception:  # noqa: BLE001
             pass
 
+    def _human_click(self, box: Locator) -> None:
+        """拟人点击：先用 CDP 插一串带缓动+微抖的 mousemove 轨迹，再点。
+
+        纯合成事件（注入页面，不碰系统鼠标），不干扰用户操作。
+        """
+        try:
+            bb = box.bounding_box()
+            if not bb:
+                box.click()
+                return
+            tx = bb["x"] + bb["width"] / 2
+            ty = bb["y"] + bb["height"] / 2
+            cdp = self.page.context.new_cdp_session(self.page)
+            x, y = tx + random.randint(-120, 120), ty + random.randint(-80, 80)
+            steps = random.randint(12, 22)
+            for i in range(1, steps + 1):
+                t = i / steps
+                ease = 1 - (1 - t) ** 3  # ease-out cubic
+                cx = x + (tx - x) * ease + random.uniform(-1.5, 1.5)
+                cy = y + (ty - y) * ease + random.uniform(-1.5, 1.5)
+                cdp.send("Input.dispatchMouseEvent", {
+                    "type": "mouseMoved", "x": cx, "y": cy})
+                time.sleep(random.uniform(0.008, 0.02))
+            cdp.send("Input.dispatchMouseEvent", {
+                "type": "mouseMoved", "x": tx, "y": ty})
+        except Exception:  # noqa: BLE001 - 轨迹失败回退普通点击
+            pass
+        box.click()
+
     def send(self, text: str) -> None:
         """填框并发送（有发送按钮则点，否则回车）。短文本逐字符（拟人），长文本 fill。"""
         box = self.pick_input()
         if box is None:
             raise RuntimeError("未找到聊天输入框（请确认已登录/页面已就绪）")
-        box.click()
+        try:
+            box.wait_for(state="visible", timeout=15000)
+            box.wait_for(state="enabled", timeout=10000)
+        except Exception:  # noqa: BLE001 - 不可见也尝试点击（回退）
+            pass
+        self._human_click(box)
         if len(text) <= TYPING_MAX_LEN:
             box.press_sequentially(text, delay=random.randint(*TYPING_DELAY))
         else:
             box.fill(text)
         if self.p.send_selector:
             btn = self.page.locator(self.p.send_selector).first
-            btn.click()
+            self._human_click(btn)
         else:
             self.page.keyboard.press("Enter")
 

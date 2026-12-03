@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -138,27 +139,100 @@ class BrowserSession:
             self._stop()
 
 
-def minimize_window(page) -> None:
-    """最小化浏览器窗口（CDP 注入合成事件，不抢焦点）——提问时无感。
-
-    Playwright 鼠标/键盘是 CDP 合成事件（注入页面，不经过系统鼠标/键盘），
-    不需要窗口在前台；窗口最小化后仍能注入——做其他事不被切出来。
-    """
+def _notify(title: str, body: str, urgency: str = "critical") -> None:
+    """桌面通知（Linux notify-send）；失败静默忽略（不影响主流程）。"""
     try:
-        cdp = page.context.new_cdp_session(page)
-        win = cdp.send("Browser.getWindowForTarget")
-        cdp.send("Browser.setWindowBounds", {
-            "windowId": win["windowId"], "bounds": {"windowState": "minimized"}})
-    except Exception:  # noqa: BLE001 - 非 CDP/失败忽略（不影响提问）
+        subprocess.run(
+            ["notify-send", "-u", urgency, title, body],
+            check=False,
+            timeout=5,
+        )
+    except Exception:  # noqa: BLE001 - 无通知守护进程/超时忽略
         pass
 
 
+def notify_captcha(platform: str) -> None:
+    """检测到验证码：弹系统通知叫人处理。"""
+    _notify(
+        "⚠️ 需要人工验证",
+        f"{platform} 出现安全验证，窗口已切到当前桌面，请完成验证。",
+    )
+
+
+def notify_done(platform: str, ok: bool = True) -> None:
+    """任务完成/失败通知（低优先级，不打扰）。"""
+    if ok:
+        _notify("✅ 外援老师已回答", f"{platform} 回答完成。", urgency="low")
+    else:
+        _notify("❌ 外援老师调用失败", f"{platform} 调用失败。", urgency="low")
+
+
+def minimize_window(page) -> None:
+    """把浏览器窗口移出当前视野（提问时无感，不抢焦点）。
+
+    优先移到虚拟桌面 2（完全不占当前桌面）；失败则移到屏幕外坐标；
+    再失败回退最小化。Playwright 的鼠标/键盘是 CDP 合成事件（注入页面，
+    不经过系统输入），窗口不在前台也能注入。
+    """
+    wid = _window_id(page)
+    if wid is not None and _move_to_desktop(wid, 2):
+        return
+    if wid is not None and _move_offscreen(wid):
+        return
+    _minimize_fallback(page)
+
+
 def restore_window(page) -> None:
-    """恢复浏览器窗口（提问完）。"""
+    """恢复浏览器窗口到当前桌面（答完/需要人工时）。"""
+    wid = _window_id(page)
+    if wid is not None and _move_to_desktop(wid, 1):
+        return
+    _restore_fallback(page)
+
+
+def _window_id(page) -> str | None:
     try:
         cdp = page.context.new_cdp_session(page)
         win = cdp.send("Browser.getWindowForTarget")
+        return str(win["windowId"])
+    except Exception:  # noqa: BLE001 - 非 CDP/失败
+        return None
+
+
+def _run(cmd: list[str]) -> bool:
+    try:
+        subprocess.run(cmd, check=False, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception:  # noqa: BLE001 - 工具缺失/超时
+        return False
+
+
+def _move_to_desktop(wid: str, desktop: int) -> bool:
+    """用 xdotool 把窗口挪到指定虚拟桌面；窗口须先映射（最小化时先 unminimize）。"""
+    if not _run(["xdotool", "set_window", "--desktop", str(desktop), wid]):
+        return False
+    return True
+
+
+def _move_offscreen(wid: str) -> bool:
+    """把窗口移到屏幕外坐标（x=9999），保留可见性但不占视野。"""
+    return _run(["xdotool", "windowmove", wid, "9999", "0"])
+
+
+def _minimize_fallback(page) -> None:
+    try:
+        cdp = page.context.new_cdp_session(page)
         cdp.send("Browser.setWindowBounds", {
-            "windowId": win["windowId"], "bounds": {"windowState": "normal"}})
-    except Exception:  # noqa: BLE001 - 失败忽略
+            "windowId": _window_id(page), "bounds": {"windowState": "minimized"}})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _restore_fallback(page) -> None:
+    try:
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Browser.setWindowBounds", {
+            "windowId": _window_id(page), "bounds": {"windowState": "normal"}})
+    except Exception:  # noqa: BLE001
         pass
