@@ -16,7 +16,43 @@ from mcp.server.mcpserver import Context, MCPServer
 from tutor.async_ask import ask_llm_async
 from tutor.config import get_minds, load_providers
 
-mcp = MCPServer("web2mcp")
+# 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
+_SERVER_DESCRIPTION = (
+    "网页版大模型 → MCP 工具：把秘塔等 Web 端 LLM 包装成搜索/研究工具，"
+    "下游 token 身份绑定持久会话（多续接、少新会话）。"
+)
+
+_SERVER_INSTRUCTIONS = """\
+Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「心智」调用，不用关心上游平台/模式。
+
+## 工具
+- `web_search(query)`   搜索心智：取事实/资料，快（默认绑秘塔「简洁」，~25s）
+- `web_research(topic)` 研究心智：深度分析报告，慢（默认绑秘塔「深度研究」，可出万字报告）
+- `ask_web_llm(platform, prompt, model)` 平台级：显式指定平台/模式（高级/调试用）
+- `list_web_llms()` 列平台状态
+
+## 心智 vs 平台
+心智（search/research）到上游平台+模式的绑定由后台控制台配置（管理台设置页），
+可改可都绑同一模式。**一般直接用 web_search / web_research，不用管上游是哪个平台。**
+
+## 会话续接（重要）
+下游身份从请求 header 提取（`Authorization: Bearer <token>` 或 `X-Consumer: <name>`）。
+**同一 token 反复调用会持续命中同一个上游会话**（记得上下文，不新建）；
+换新 token 才会新开一个会话。同 token 同问会命中缓存（秒回）。
+
+## 注意事项
+- 秘塔是搜索型：只适合问**搜索类/事实类**问题（别拿去写代码/创作）。
+- 上游有速率风控：同平台串行（自动排队），不要并发刷同一平台。
+- 上游弹验证码会弹系统通知叫人工处理，不要重试。
+- 超时按心智配置（搜索短 / 研究长），研究类可能 >2 分钟。
+"""
+
+mcp = MCPServer(
+    "web2mcp",
+    description=_SERVER_DESCRIPTION,
+    instructions=_SERVER_INSTRUCTIONS,
+    version="0.1.0",
+)
 
 
 def _consumer(ctx: Context | None) -> str:
