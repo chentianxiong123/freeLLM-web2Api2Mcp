@@ -119,6 +119,13 @@ class BrowserHub:
                 args=BROWSER_ARGS,
             )
         await self._context.add_init_script(STEALTH)
+        # launch_persistent_context 自带一个初始 about:blank 页，关掉不留空页
+        for _pg in list(self._context.pages):
+            if _pg.url == "about:blank":
+                try:
+                    await _pg.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
     async def ensure_page(self, key: str) -> Page:
         """为平台建/复用 page；创建后立即导航到平台 URL（不留 about:blank 空页）。"""
