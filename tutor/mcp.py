@@ -19,25 +19,32 @@ from tutor.config import get_minds, load_providers
 # 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
 _SERVER_DESCRIPTION = (
     "网页版大模型 → MCP 工具：把秘塔等 Web 端 LLM 包装成搜索/研究工具，"
-    "下游 token 身份绑定持久会话（多续接、少新会话）。"
+    "下游握手拿专属 token，token 绑定持久会话（多续接、少新会话）。"
 )
 
 _SERVER_INSTRUCTIONS = """\
 Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「心智」调用，不用关心上游平台/模式。
 
+## 使用流程（必须遵守）
+1. 对话开始时**先调一次** `web2mcp_handshake()`，拿回一个专属 token。
+2. 之后每次调 `web_search` / `web_research` / `ask_web_llm`，**都把 token 参数设成那个值**。
+3. **同一个对话窗口内一直用同一个 token**（不要重新握手）——这样才能续接同一个上游会话；
+   换到另一个对话窗口再重新握手拿新的。
+
 ## 工具
-- `web_search(query)`   搜索心智：取事实/资料，快（默认绑秘塔「简洁」，~25s）
-- `web_research(topic)` 研究心智：深度分析报告，慢（默认绑秘塔「深度研究」，可出万字报告）
-- `ask_web_llm(platform, prompt, model)` 平台级：显式指定平台/模式（高级/调试用）
-- `list_web_llms()` 列平台状态
+- `web2mcp_handshake()`  握手：拿专属 token（对话开始时调一次）
+- `web_search(query, token)`  搜索心智：取事实/资料，快（默认绑秘塔「简洁」，~25s）
+- `web_research(topic, token)` 研究心智：深度分析报告，慢（默认绑秘塔「深度研究」，可出万字报告）
+- `ask_web_llm(platform, prompt, token, model)` 平台级：显式指定平台/模式（高级/调试用）
+- `list_web_llms()` 列平台状态（无需 token）
 
 ## 心智 vs 平台
 心智（search/research）到上游平台+模式的绑定由后台控制台配置（管理台设置页），
 可改可都绑同一模式。**一般直接用 web_search / web_research，不用管上游是哪个平台。**
 
-## 会话续接（重要）
-同一客户端的**同一对话**反复调用会持续命中同一个上游会话（记得上下文，不新建）；
-**不同对话各走各的**，互不干扰。无需指定平台/token，客户端配置一次即可。
+## 会话续接
+**token 就是会话身份**：同一 token 反复调用会持续命中同一个上游会话（记得上下文，不新建）；
+不同 token（不同对话窗口）各走各的会话，互不干扰。同 token 同问会命中缓存（秒回）。
 
 ## 注意事项
 - 秘塔是搜索型：只适合问**搜索类/事实类**问题（别拿去写代码/创作）。
@@ -54,84 +61,84 @@ mcp = MCPServer(
 )
 
 
-def _consumer(ctx: Context | None) -> str:
-    """从 HTTP 请求提取下游身份（token 优先，其次 X-Consumer）。
+@mcp.tool()
+def web2mcp_handshake(ctx: Context) -> str:
+    """握手：拿一个专属 token，用于绑定上游会话。
 
-    无身份 → "anonymous"（可后续加 require_token 强制）。
+    **对话开始时必须先调这个**，拿回一个 token。之后调用 web_search / web_research /
+    ask_web_llm 时，都把 token 参数设成同一个值。同一对话窗口内一直用这个 token
+    （不要重新握手），才能续接同一个上游会话；换到另一个对话窗口则重新握手拿新的。
     """
-    if ctx is None:
-        return "anonymous"
-    rc = ctx.request_context
-    req = rc.request if rc else None
-    if req is None:
-        return "anonymous"
-    auth = req.headers.get("authorization", "")
-    token = ""
-    if auth.lower().startswith("bearer "):
-        token = auth[7:].strip()
-    if not token:
-        token = req.headers.get("x-consumer", "")
-    base = token or "anonymous"
+    import uuid
 
-    # 会话隔离维度：MCP session-id 是每次连接 initialize 时生成的。
-    # 客户端为每个对话窗口独立连接 → session-id 各不同 → 各走各的上游会话；
-    # 同一对话窗口内反复调用 → 同 session-id → 持续续接同一上游会话。
-    sid = req.headers.get("mcp-session-id", "")
-    return f"{base}@{sid}" if sid else base
+    token = uuid.uuid4().hex[:10]
+    return (
+        f"你的专属 token：`{token}`\n\n"
+        f"之后调用 web_search / web_research / ask_web_llm 时，"
+        f"**都把 token 参数设成 `{token}`**。\n"
+        f"同一个对话窗口内一直用这个 token，不要重新握手——这样才能续接同一个上游会话。\n"
+        f"如果丢失 token 或换到另一个对话窗口，再调一次本工具拿新的。"
+    )
 
 
 @mcp.tool()
 async def ask_web_llm(
     platform: str,
     prompt: str,
+    token: str,
     ctx: Context,
     conversation_id: str = "",
     model: str = "",
 ) -> str:
     """向网页版大模型提问，返回回答文本。
 
-    下游身份自动从请求 header 提取（Authorization: Bearer <token> 或 X-Consumer: <name>），
-    同一身份反复提问会续接同一会话（多续接、少新会话）。
-
     Args:
-        platform: 平台 key（doubao/deepseek/kimi/qwen/zhipu/yuanbao/metaso），或 "auto" 自动挑可用。
-        prompt: 提问内容（可让模型自行联网搜索）。
-        conversation_id: 续聊会话 id（可空=由身份自动续接）。
+        platform: 平台 key（doubao/deepseek/kimi/qwen/zhipu/yuanbao/metaso）。
+        prompt: 提问内容。
+        token: **必填**。先调 web2mcp_handshake() 拿到的专属 token；同一对话窗口一直用同一个。
+        conversation_id: 续聊会话 id（可空=由 token 自动续接）。
         model: 平台模型/模式（如秘塔 简洁/深入/深度研究），可空=平台默认。
 
     Returns:
         模型回答文本。
     """
-    consumer = _consumer(ctx)
+    if not token:
+        return "错误：缺少 token。请先调用 web2mcp_handshake() 拿一个专属 token，再带 token 调用本工具。"
     if platform == "auto":
         raise ValueError("auto 暂不支持，请显式指定平台")
-    r = await ask_llm_async(platform, prompt, consumer=consumer, model=model)
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model)
     return r["answer"]
 
 
 @mcp.tool()
-async def web_search(query: str, ctx: Context) -> str:
+async def web_search(query: str, token: str, ctx: Context) -> str:
     """搜索：获取事实/资料（下游心智=搜索）。
 
+    token: **必填**。先调 web2mcp_handshake() 拿到的专属 token。
     自动绑定用户后台配置的上游模式（默认秘塔「简洁」，快）。
     """
+    if not token:
+        return "错误：缺少 token。请先调用 web2mcp_handshake() 拿一个专属 token。"
     m = get_minds()["search"]
     r = await ask_llm_async(
-        m["platform"], query, consumer=_consumer(ctx),
+        m["platform"], query, consumer=token,
         model=m["model"], timeout=m["timeout"],
     )
     return r["answer"]
 
 
 @mcp.tool()
-async def web_research(topic: str, ctx: Context) -> str:
+async def web_research(topic: str, token: str, ctx: Context) -> str:
     """研究：深度分析/报告（下游心智=研究）。
 
+    token: **必填**。先调 web2mcp_handshake() 拿到的专属 token。
     自动绑定用户后台配置的上游模式（默认秘塔「深度研究」，慢但出完整报告）。
     """
+    if not token:
+        return "错误：缺少 token。请先调用 web2mcp_handshake() 拿一个专属 token。"
     m = get_minds()["research"]
     r = await ask_llm_async(
-        m["platform"], topic, consumer=_consumer(ctx),
+        m["platform"], topic, consumer=token,
         model=m["model"], timeout=m["timeout"],
     )
     return r["answer"]
