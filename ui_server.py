@@ -634,6 +634,25 @@ def api_tasks_clear() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# SPA fallback（前端 URL 路由：/sessions 等深链返回 index.html，由前端路由接管）
+# ---------------------------------------------------------------------------
+
+
+@app.get("/{full_path:path}", response_class=HTMLResponse)
+def spa_fallback(full_path: str) -> HTMLResponse:
+    """前端 URL 路由的深链 fallback。
+
+    已定义的 /api/*、/mcp、/assets 按注册顺序先匹配，这里只接前端路由深链。
+    """
+    if full_path.startswith(("api", "mcp", "assets")):
+        raise HTTPException(status_code=404)
+    idx = WEB_DIST / "index.html"
+    if not idx.exists():
+        raise HTTPException(status_code=404)
+    return HTMLResponse(idx.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------------------
 # 入口
 # ---------------------------------------------------------------------------
 

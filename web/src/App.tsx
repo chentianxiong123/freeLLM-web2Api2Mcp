@@ -10,11 +10,34 @@ import OverviewTab from '@/components/OverviewTab'
 import SessionsPanel from '@/components/SessionsPanel'
 import SettingsPanel from '@/components/SettingsPanel'
 
+const TABS = ['overview', 'sessions', 'tasks', 'settings'] as const
+type Tab = (typeof TABS)[number]
+
+/** 从 URL 路径读当前 tab（/sessions → sessions；未知路径回总览）。 */
+function tabFromUrl(): Tab {
+  const seg = window.location.pathname.replace(/^\//, '').split('/')[0]
+  return (TABS as readonly string[]).includes(seg) ? (seg as Tab) : 'overview'
+}
+
 export default function App() {
   const [plats, setPlats] = useState<Platform[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
   const [sched, setSched] = useState<SchedulerStatus | null>(null)
   const [tasks, setTasks] = useState<TaskLog[]>([])
+  const [tab, setTab] = useState<Tab>(tabFromUrl)
+
+  // tab → URL（pushState，无刷新）
+  const onTabChange = (v: string) => {
+    setTab(v as Tab)
+    window.history.pushState(null, '', v === 'overview' ? '/' : `/${v}`)
+  }
+
+  // URL → tab（前进/后退）
+  useEffect(() => {
+    const onPop = () => setTab(tabFromUrl())
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -65,7 +88,7 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-[1200px] px-5 py-6">
-        <Tabs defaultValue="overview">
+        <Tabs value={tab} onValueChange={onTabChange}>
           <TabsList className="mb-5">
             <TabsTrigger value="overview" className="gap-1.5">
               <Activity className="h-4 w-4" /> 总览
