@@ -7,14 +7,18 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT: Path = Path(__file__).resolve().parent.parent
-DATA_DIR: Path = ROOT / "data"
+# 数据/平台文件路径可用环境变量覆盖（测试搭 mock 网站时用隔离目录，不碰真实数据）
+DATA_DIR: Path = Path(os.environ.get("FREELLM_DATA_DIR", ROOT / "data"))
 PROFILES_DIR: Path = DATA_DIR / "profiles"
 LOGS_DIR: Path = DATA_DIR / "logs"
-PLATFORM_DATA: Path = ROOT / "tutor_platforms_data.json"
+PLATFORM_DATA: Path = Path(
+    os.environ.get("FREELLM_PLATFORM_DATA", ROOT / "tutor_platforms_data.json")
+)
 
 for _d in (DATA_DIR, PROFILES_DIR, LOGS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
