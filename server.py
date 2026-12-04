@@ -2,7 +2,8 @@
 
 运行方式:
     python server.py                          # stdio 传输(供 MCP 客户端直接连接)
-    python server.py --http --port 8788       # HTTP 独立服务(Streamable HTTP)
+    # HTTP MCP 已挂到 ui_server.py 单端口 8789 的 /mcp，不再单独起服务
+    python ui_server.py                       # 默认 0.0.0.0:8789（/mcp 给下游 + / 管理台）
 """
 
 from __future__ import annotations

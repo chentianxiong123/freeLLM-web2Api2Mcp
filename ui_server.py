@@ -8,8 +8,8 @@
 - 切换浏览器（chrome / msedge，均复用本机不下载）
 
 用法：
-    python ui_server.py                 # 默认 0.0.0.0:8787
-    python ui_server.py --port 8787
+    python ui_server.py                 # 默认 0.0.0.0:8789
+    python ui_server.py --port 8789     # 单端口：/mcp 给 MCP 下游，/ 给管理台
 """
 
 from __future__ import annotations
