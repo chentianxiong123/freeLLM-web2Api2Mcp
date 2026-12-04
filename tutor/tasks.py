@@ -127,14 +127,14 @@ _LOG_LOCK = threading.Lock()
 
 
 def _log_task(tid: str, platform: str, prompt: str, status: str, detail: str = "",
-              input_chars: int = 0, output_chars: int = 0, output_tokens_est: int = 0,
-              consumer: str = "") -> None:
+              *, tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
+              duration_ms: int = 0, consumer: str = "") -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
             "task_id": tid, "platform": platform, "prompt": prompt[:120],
             "status": status, "detail": detail[:200], "ts": time.time(),
-            "input_chars": input_chars, "output_chars": output_chars,
-            "output_tokens_est": output_tokens_est,
+            "tokens_in": tokens_in, "tokens_out": tokens_out,
+            "cached_tokens": cached_tokens, "duration_ms": duration_ms,
             "consumer": consumer,  # 下游身份（token/名字），用于区分是谁在调
         })
         del _LOG[_LOG_MAX:]
@@ -158,115 +158,96 @@ def estimate_tokens(text: str) -> int:
     return max(1, int(cn / CN_CHARS_PER_TOKEN + en / EN_CHARS_PER_TOKEN))
 
 
-def cn_ratio(text: str) -> float:
-    """中文字符占比。输入侧（会话历史）没有文本，用本轮 prompt 的比例近似。"""
-    if not text:
-        return 1.0
-    cn = sum(1 for c in text if "\u4e00" <= c <= "\u9fff" or "\u3400" <= c <= "\u4dbf")
-    return cn / len(text)
-
-
-def chars_to_tokens(chars: int, cr: float) -> int:
-    """字符数 → token（按中英比例加权，系数同 estimate_tokens）。"""
-    if not chars:
-        return 0
-    cn = chars * cr
-    en = chars - cn
-    return max(0, int(cn / CN_CHARS_PER_TOKEN + en / EN_CHARS_PER_TOKEN))
-
-
 def log_task(platform: str, prompt: str, status: str, detail: str = "",
-             input_chars: int = 0, output_chars: int = 0, consumer: str = "") -> str:
-    """公开入口：记一次任务日志（**只管日志，不改用量**，用量由 usage_add 单独调）。
+             tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
+             duration_ms: int = 0, consumer: str = "") -> str:
+    """记一条**用量日志**（每次调用一条，字段对齐 chat-clone 的 usage_log）。
 
-    input_chars 是本轮上下文长度（会话历史 + 新问题）；output_chars 是本轮答案长度。
+    tokens_in = 总输入（含缓存），tokens_out = 输出，cached_tokens = 前缀缓存命中，
+    duration_ms = 耗时。前端任务日志表直接展示这些。
     """
     tid = uuid.uuid4().hex[:12]
-    out_tok = estimate_tokens(detail) if output_chars else 0
-    _log_task(tid, platform, prompt, status, detail, input_chars, output_chars, out_tok,
-              consumer)
+    _log_task(tid, platform, prompt, status, detail,
+              tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached_tokens,
+              duration_ms=duration_ms, consumer=consumer)
     _persist_log()
     return tid
 
 
 def usage_history(consumer: str, platform: str) -> int:
-    """该会话**真实累积**的秘塔历史长度（字符），供算本轮上下文。"""
+    """该会话**已累积的 token 数**（前缀缓存的基础：用户输入 + 模型输出）。"""
     return usage_stats().get("history", {}).get(f"{consumer}:{platform}", 0)
 
 
 def _empty_usage() -> dict:
     return {
         "message_count": 0,     # 消息数（每次调用 +1）
-        "prompt_tokens": 0,      # 总输入（历史 + 本轮新问题）
-        "cached_tokens": 0,     # 前缀缓存命中（历史部分，上游复用）
-        "completion_tokens": 0,  # 输出
-        "total_tokens": 0,
+        "tokens_in": 0,         # 总输入（含缓存部分）
+        "tokens_out": 0,        # 输出
+        "cached_tokens": 0,    # 前缀缓存命中（历史部分，上游复用）
         "by_platform": {},
-        "history": {},          # consumer:platform → 真实秘塔历史字符数
+        "history": {},          # consumer:platform → 累积 token
     }
 
 
 def usage_stats() -> dict:
-    """累计 token 统计（口径见 _empty_usage）。"""
+    """累计 token 统计（口径见 _empty_usage）；cache_hit_rate = cached / tokens_in。"""
     try:
         with _USAGE_LOCK:
             d = json.loads(_USAGE_FILE.read_text(encoding="utf-8"))
             e = _empty_usage()
             e.update(d)   # 兼容旧文件缺字段
+            e["cache_hit_rate"] = (round(e["cached_tokens"] / e["tokens_in"], 4)
+                                    if e.get("tokens_in") else 0)
             return e
     except Exception:  # noqa: BLE001
         return _empty_usage()
 
 
-def usage_add(platform: str, consumer: str, prompt_text: str, answer_text: str,
-              is_real: bool = True) -> None:
-    """按老分支公式累加一次调用的 token 统计（落盘）。
+def record_call(platform: str, consumer: str, prompt: str, answer: str,
+                *, ok: bool = True, is_real: bool = True,
+                duration_ms: int = 0, error: str = "") -> None:
+    """一次调用的完整记账：算 token 账 + 记一条日志 + 累加总账（落盘）。
 
-    口径（跟老分支一致，不自己造）：
-    - prompt_tokens     = 完整上下文（会话历史 + 本轮新问题）
-    - cached_tokens     = prompt_tokens − 本轮新问题（前缀缓存命中，**上游**做的，我们只记）
-    - completion_tokens = 本轮答案按实际文本估
-    - total_tokens      = prompt + completion
-    is_real=False（我方缓存命中、没访问上游）：仍统计等效规模，但 history 不增长
-    （上游会话确实没变长）。
+    **前缀缓存口径**（跟老分支一致，缓存是上游做的，我们只记账）：
+      cached    = history_before（历史部分，上游前缀缓存复用）
+      tokens_in = cached + 本轮新问题
+      tokens_out = 本轮答案
+      会话历史推进：history += 新输入 + 输出（下次调用的 cached 就是它）
+    is_real=False（我方缓存命中、没访问上游）：账照记，但 history 不推进。
     """
+    key = f"{consumer}:{platform}"
+    history_before = usage_stats().get("history", {}).get(key, 0)
+    new_input = estimate_tokens(prompt) if prompt else 0
+    cached = history_before
+    tokens_in = cached + new_input
+    tokens_out = estimate_tokens(answer) if answer else 0
+
     try:
         _USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
         with _USAGE_LOCK:
             u = json.loads(_USAGE_FILE.read_text(encoding="utf-8")) if _USAGE_FILE.exists() else None
             u = _empty_usage() if u is None else {**_empty_usage(), **u}
-
-            key = f"{consumer}:{platform}"
-            history_before = u["history"].get(key, 0)
-            cr = cn_ratio(prompt_text)
-
-            # 完整上下文 = 历史 + 本轮新问题
-            prompt_tokens = chars_to_tokens(history_before + len(prompt_text), cr)
-            new_input = chars_to_tokens(len(prompt_text), cr)
-            cached = max(0, prompt_tokens - new_input)
-            completion = estimate_tokens(answer_text) if answer_text else 0
-            total = prompt_tokens + completion
-
             u["message_count"] += 1
-            u["prompt_tokens"] += prompt_tokens
+            u["tokens_in"] += tokens_in
+            u["tokens_out"] += tokens_out
             u["cached_tokens"] += cached
-            u["completion_tokens"] += completion
-            u["total_tokens"] += total
-
             per = u["by_platform"].setdefault(platform, {
-                "message_count": 0, "prompt_tokens": 0, "cached_tokens": 0,
-                "completion_tokens": 0, "total_tokens": 0})
+                "message_count": 0, "tokens_in": 0, "tokens_out": 0, "cached_tokens": 0})
             per["message_count"] += 1
-            per["prompt_tokens"] += prompt_tokens
+            per["tokens_in"] += tokens_in
+            per["tokens_out"] += tokens_out
             per["cached_tokens"] += cached
-            per["completion_tokens"] += completion
-            per["total_tokens"] += total
-
             if is_real:
-                u["history"][key] = history_before + len(prompt_text) + len(answer_text)
+                u["history"][key] = history_before + new_input + tokens_out
             _USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:  # noqa: BLE001 - 统计失败不影响主流程
         pass
+
+    log_task(platform, prompt, "done" if ok else "error",
+             answer[:80] if answer else (error[:200] or ("缓存命中" if not is_real else "")),
+             tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached,
+             duration_ms=duration_ms, consumer=consumer)
 
 
 def task_log() -> list[dict]:

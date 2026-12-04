@@ -70,6 +70,7 @@ export interface SchedulerStatus {
   queue_busy: boolean
 }
 
+/** 一次调用 = 一条用量日志（字段对齐 chat-clone 的 usage_log） */
 export interface TaskLog {
   task_id: string
   platform: string
@@ -77,33 +78,33 @@ export interface TaskLog {
   status: string
   detail: string
   ts: number
-  /** 累积输入字符数（会话历史 + 本轮新问题） */
-  input_chars?: number
-  /** 本轮答案字符数 */
-  output_chars?: number
-  /** 本轮输出 token 估算（按实际文本估） */
-  output_tokens_est?: number
-  /** 下游身份（token/名字），区分是谁在调 */
+  /** 总输入（含缓存部分） */
+  tokens_in?: number
+  /** 输出 */
+  tokens_out?: number
+  /** 前缀缓存命中（历史部分，上游复用） */
+  cached_tokens?: number
+  duration_ms?: number
+  /** 下游身份（token/名字） */
   consumer?: string
 }
 
-/** 累计 token 统计（口径同老分支：prompt=历史+新问题，cached=前缀缓存命中） */
+/** 累计 token 统计（口径同 chat-clone usage_log 聚合） */
 export interface UsageStats {
   message_count: number
-  /** 总输入（会话历史 + 本轮新问题） */
-  prompt_tokens: number
-  /** 前缀缓存命中部分（历史，上游复用） */
-  cached_tokens: number
+  /** 总输入（含缓存） */
+  tokens_in: number
   /** 输出 */
-  completion_tokens: number
-  /** prompt + completion */
-  total_tokens: number
+  tokens_out: number
+  /** 前缀缓存命中 */
+  cached_tokens: number
+  /** cached_tokens / tokens_in */
+  cache_hit_rate: number
   by_platform: Record<string, {
     message_count: number
-    prompt_tokens: number
+    tokens_in: number
+    tokens_out: number
     cached_tokens: number
-    completion_tokens: number
-    total_tokens: number
   }>
 }
 

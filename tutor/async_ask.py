@@ -69,17 +69,16 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     d = scheduler.route(consumer, platform, prompt,
                         enabled=_enabled_map(), weights={})
     if d.cached:
-        # 我方缓存命中：没访问上游。仍统计等效规模（客观），但 history 不增长
-        # （上游会话确实没变长），下次真问时 cached_tokens 不会虚高。
-        tasks.log_task(d.platform, prompt, "done", "缓存命中", consumer=consumer)
-        tasks.usage_add(d.platform, consumer, prompt, d.answer, is_real=False)
-        return {"answer": d.answer, "conversation_id": d.conversation_id,
-                "platform": d.platform, "cached": True}
+        # 我方缓存命中：没访问上游。账照记（cached 仍等于历史，口径一致），
+        # 但 history 不推进（上游会话确实没变长），下次真问时 cached 不虚高。
+        tasks.record_call(d.platform, consumer, prompt, d.answer,
+                          ok=True, is_real=False)
         return {"answer": d.answer, "conversation_id": d.conversation_id,
                 "platform": d.platform, "cached": True}
 
     platform = d.platform
     cid = d.conversation_id or ""
+    t0 = time.time()
     hub = BrowserHub.instance()
     await hub.start()
 
@@ -111,17 +110,15 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             if result_cid:
                 sessions.pool.bind(consumer, platform, result_cid, result_url)
             sysapi.notify(platform, True)
-            # 日志 + 统计（按老分支口径：prompt=历史+新问题，cached=历史部分）
-            tasks.log_task(platform, prompt, "done", answer,
-                           input_chars=tasks.usage_history(consumer, platform) + len(prompt),
-                           output_chars=len(answer), consumer=consumer)
-            tasks.usage_add(platform, consumer, prompt, answer, is_real=True)
+            # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
+            tasks.record_call(platform, consumer, prompt, answer, ok=True,
+                              is_real=True, duration_ms=int((time.time() - t0) * 1000))
             return {"answer": answer, "conversation_id": result_cid,
                     "platform": platform, "cached": False}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)
-            tasks.log_task(platform, prompt, "error", str(exc), consumer=consumer)
             # 失败也算输入：上游确实被问了（秘塔已算过），输出为 0
-            tasks.usage_add(platform, consumer, prompt, "", is_real=True)
+            tasks.record_call(platform, consumer, prompt, "", ok=False, is_real=True,
+                              duration_ms=int((time.time() - t0) * 1000), error=str(exc))
             raise

@@ -142,8 +142,8 @@ function TasksPanel({ tasks, usage, refresh }: {
   refresh: () => void
 }) {
   const n = (v: number | undefined) => (v ?? 0).toLocaleString()
-  // cc-switch 公式：新输入 = prompt_tokens − cached_tokens
-  const newInput = Math.max(0, (usage?.prompt_tokens ?? 0) - (usage?.cached_tokens ?? 0))
+  // cc-switch 公式：新输入 = tokens_in − cached_tokens（cached 是前缀缓存命中的历史部分）
+  const newInput = Math.max(0, (usage?.tokens_in ?? 0) - (usage?.cached_tokens ?? 0))
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -167,9 +167,10 @@ function TasksPanel({ tasks, usage, refresh }: {
             <span className="font-medium">累计 token</span>
             <span>新输入 <b>{n(newInput)}</b></span>
             <span>缓存 <b>{n(usage.cached_tokens)}</b></span>
-            <span>输出 <b>{n(usage.completion_tokens)}</b></span>
-            <span>总 <b>{n(usage.total_tokens)}</b></span>
-            <span className="text-muted-foreground">{usage.message_count ?? 0} 条消息</span>
+            <span>输出 <b>{n(usage.tokens_out)}</b></span>
+            <span className="text-muted-foreground">
+              命中率 {((usage?.cache_hit_rate ?? 0) * 100).toFixed(0)}% · {usage.message_count ?? 0} 条消息
+            </span>
           </div>
         )}
         <Table>
@@ -180,14 +181,17 @@ function TasksPanel({ tasks, usage, refresh }: {
               <TableHead>平台</TableHead>
               <TableHead>提示词</TableHead>
               <TableHead>状态</TableHead>
-              <TableHead>token</TableHead>
+              <TableHead>输入</TableHead>
+              <TableHead>缓存</TableHead>
+              <TableHead>输出</TableHead>
+              <TableHead>耗时</TableHead>
               <TableHead>详情</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {tasks.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
                   暂无任务
                 </TableCell>
               </TableRow>
@@ -209,7 +213,12 @@ function TasksPanel({ tasks, usage, refresh }: {
                     {t.status}
                   </Badge>
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">~{n(t.output_tokens_est)}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">{n(t.tokens_in)}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">{n(t.cached_tokens)}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">{n(t.tokens_out)}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">
+                  {t.duration_ms ? `${(t.duration_ms / 1000).toFixed(1)}s` : '—'}
+                </TableCell>
                 <TableCell className="max-w-[240px] truncate text-muted-foreground">{t.detail}</TableCell>
               </TableRow>
             ))}
