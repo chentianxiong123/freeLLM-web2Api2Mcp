@@ -36,9 +36,8 @@ Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「心智」调�
 可改可都绑同一模式。**一般直接用 web_search / web_research，不用管上游是哪个平台。**
 
 ## 会话续接（重要）
-下游身份从请求 header 提取（`Authorization: Bearer <token>` 或 `X-Consumer: <name>`）。
-**同一 token 反复调用会持续命中同一个上游会话**（记得上下文，不新建）；
-换新 token 才会新开一个会话。同 token 同问会命中缓存（秒回）。
+同一客户端的**同一对话**反复调用会持续命中同一个上游会话（记得上下文，不新建）；
+**不同对话各走各的**，互不干扰。无需指定平台/token，客户端配置一次即可。
 
 ## 注意事项
 - 秘塔是搜索型：只适合问**搜索类/事实类**问题（别拿去写代码/创作）。
@@ -67,14 +66,18 @@ def _consumer(ctx: Context | None) -> str:
     if req is None:
         return "anonymous"
     auth = req.headers.get("authorization", "")
+    token = ""
     if auth.lower().startswith("bearer "):
-        t = auth[7:].strip()
-        if t:
-            return t
-    cid = req.headers.get("x-consumer", "")
-    if cid:
-        return cid
-    return "anonymous"
+        token = auth[7:].strip()
+    if not token:
+        token = req.headers.get("x-consumer", "")
+    base = token or "anonymous"
+
+    # 会话隔离维度：MCP session-id 是每次连接 initialize 时生成的。
+    # 客户端为每个对话窗口独立连接 → session-id 各不同 → 各走各的上游会话；
+    # 同一对话窗口内反复调用 → 同 session-id → 持续续接同一上游会话。
+    sid = req.headers.get("mcp-session-id", "")
+    return f"{base}@{sid}" if sid else base
 
 
 @mcp.tool()

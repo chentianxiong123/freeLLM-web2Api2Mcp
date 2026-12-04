@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -103,6 +103,26 @@ async def _startup_login_check() -> None:
 
 app = FastAPI(title="Web2MCP 控制台", lifespan=_lifespan)
 app.mount("/mcp", _mcp_app, name="mcp")
+
+
+@app.middleware("http")
+async def log_mcp_session(request: Request, call_next):
+    """记录 MCP 请求的 session-id + token。
+
+    用途：确认客户端多个对话窗口是否各自独立 initialize（session-id 各不同）。
+    这决定能否用 (token, session-id) 双层键隔离对话；若所有窗口共享一个
+    session-id，就隔离不了。
+    """
+    if request.url.path.startswith("/mcp"):
+        sid = request.headers.get("mcp-session-id", "-")
+        auth = request.headers.get("authorization", "-")
+        name = request.headers.get("x-consumer", "-")
+        print(
+            f"[mcp] {request.method} {request.url.path} "
+            f"session={sid} token={auth[:24]} name={name}",
+            flush=True,
+        )
+    return await call_next(request)
 
 # 前端：优先托管 React 构建产物（web/dist），存在则 SPA；否则回退内置 HTML
 WEB_DIST = ROOT / "web" / "dist"
