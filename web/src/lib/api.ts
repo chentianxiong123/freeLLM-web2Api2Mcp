@@ -87,14 +87,24 @@ export interface TaskLog {
   consumer?: string
 }
 
-/** 累计用量（只统计 token 数，不计价） */
+/** 累计 token 统计（口径同老分支：prompt=历史+新问题，cached=前缀缓存命中） */
 export interface UsageStats {
-  calls: number
-  input_chars: number
-  output_chars: number
-  input_tokens_est: number
-  output_tokens_est: number
-  by_platform: Record<string, { calls: number; input_chars: number; output_chars: number; input_tokens_est: number; output_tokens_est: number }>
+  message_count: number
+  /** 总输入（会话历史 + 本轮新问题） */
+  prompt_tokens: number
+  /** 前缀缓存命中部分（历史，上游复用） */
+  cached_tokens: number
+  /** 输出 */
+  completion_tokens: number
+  /** prompt + completion */
+  total_tokens: number
+  by_platform: Record<string, {
+    message_count: number
+    prompt_tokens: number
+    cached_tokens: number
+    completion_tokens: number
+    total_tokens: number
+  }>
 }
 
 /** 平台级 cookie 明细（细颗粒度登录态面板） */

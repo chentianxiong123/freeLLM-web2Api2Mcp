@@ -142,6 +142,8 @@ function TasksPanel({ tasks, usage, refresh }: {
   refresh: () => void
 }) {
   const n = (v: number | undefined) => (v ?? 0).toLocaleString()
+  // cc-switch 公式：新输入 = prompt_tokens − cached_tokens
+  const newInput = Math.max(0, (usage?.prompt_tokens ?? 0) - (usage?.cached_tokens ?? 0))
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -163,9 +165,11 @@ function TasksPanel({ tasks, usage, refresh }: {
         {usage && (
           <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-xs">
             <span className="font-medium">累计 token</span>
-            <span>输入 <b>{n(usage.input_tokens_est)}</b></span>
-            <span>输出 <b>{n(usage.output_tokens_est)}</b></span>
-            <span className="text-muted-foreground">{usage.calls} 次调用 · 输入字符 {n(usage.input_chars)} · 输出字符 {n(usage.output_chars)}</span>
+            <span>新输入 <b>{n(newInput)}</b></span>
+            <span>缓存 <b>{n(usage.cached_tokens)}</b></span>
+            <span>输出 <b>{n(usage.completion_tokens)}</b></span>
+            <span>总 <b>{n(usage.total_tokens)}</b></span>
+            <span className="text-muted-foreground">{usage.message_count ?? 0} 条消息</span>
           </div>
         )}
         <Table>
