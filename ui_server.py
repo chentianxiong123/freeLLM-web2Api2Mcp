@@ -19,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -35,11 +35,14 @@ from tutor.config import (
     get_browser,
     get_cdp_url,
     get_interval,
+    get_minds,
     get_mode,
     set_browser,
     set_cdp_url,
     set_interval,
+    set_mind,
     set_mode,
+    load_providers,
 )
 
 app = FastAPI(title="Web2MCP 控制台")
@@ -104,6 +107,13 @@ class SettingsReq(BaseModel):
     cdp: str = ""
     min_interval: float | None = None
     max_interval: float | None = None
+
+
+class MindReq(BaseModel):
+    kind: str  # search / research
+    platform: str
+    model: str
+    timeout: float
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +402,26 @@ def api_set_settings(req: SettingsReq) -> dict:
     if req.min_interval is not None and req.max_interval is not None:
         set_interval(req.min_interval, req.max_interval)
     return api_settings()
+
+
+@app.get("/api/minds")
+def api_minds() -> dict:
+    """心智→(平台, 模式, 超时) 绑定（下游 search/research → 上游秘塔模式）。"""
+    minds = get_minds()
+    # 附上游模式列表（前端下拉用）
+    providers = load_providers()
+    for m in minds.values():
+        p = providers.get(m.get("platform"))
+        m["models"] = list((p.models or {}).get("list", [])) if p else []
+    return minds
+
+
+@app.post("/api/minds")
+def api_set_mind(req: MindReq) -> dict:
+    if req.kind not in ("search", "research"):
+        raise HTTPException(400, f"未知心智: {req.kind}")
+    set_mind(req.kind, req.platform, req.model, req.timeout)
+    return api_minds()
 
 
 @app.post("/api/state/export")
