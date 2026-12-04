@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
@@ -20,6 +21,7 @@ from tutor.config import (
     get_cdp_url,
     get_headless,
     get_mode,
+    get_provider,
     load_providers,
     profile_dir,
 )
@@ -61,6 +63,13 @@ class BrowserHub:
         self._cdp = False
         self._pages: dict[str, Page] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._op_lock_obj: asyncio.Lock | None = None  # 惰性（避免跨循环绑定）
+
+    def _op_lock(self) -> asyncio.Lock:
+        """启动/建页/关闭的串行锁（防并发竞态：两个请求同时 launch）。"""
+        if self._op_lock_obj is None:
+            self._op_lock_obj = asyncio.Lock()
+        return self._op_lock_obj
 
     @classmethod
     def instance(cls) -> "BrowserHub":
@@ -77,9 +86,19 @@ class BrowserHub:
             return False
 
     async def start(self) -> None:
-        """启动常驻浏览器；enabled 平台各建一个 page。"""
-        if self._alive():
-            return
+        """启动常驻浏览器；enabled 平台各建一个 page（串行化防竞态）。"""
+        async with self._op_lock():
+            if self._alive():
+                return
+            await self._launch()
+            # enabled 平台才启动 page（用户确认：默认不全部启用）
+            for key in enabled_platforms():
+                try:
+                    await self._ensure_page_locked(key)
+                except Exception as exc:  # noqa: BLE001 - 单平台失败不阻断
+                    print(f"[hub] 启动 {key} page 失败: {str(exc)[:100]}")
+
+    async def _launch(self) -> None:
         self._pw = await async_playwright().start()
         if get_mode() == "cdp" and get_cdp_url():
             self._cdp = True
@@ -100,21 +119,32 @@ class BrowserHub:
                 args=BROWSER_ARGS,
             )
         await self._context.add_init_script(STEALTH)
-        # enabled 平台才启动 page（用户确认：默认不全部启用）
-        for key in enabled_platforms():
-            try:
-                await self.ensure_page(key)
-            except Exception as exc:  # noqa: BLE001 - 单平台失败不阻断
-                print(f"[hub] 启动 {key} page 失败: {str(exc)[:100]}")
 
     async def ensure_page(self, key: str) -> Page:
-        """为平台建 page（已有且未关闭则复用）。enabled 平台专属。"""
+        """为平台建/复用 page；创建后立即导航到平台 URL（不留 about:blank 空页）。"""
+        async with self._op_lock():
+            return await self._ensure_page_locked(key)
+
+    async def _ensure_page_locked(self, key: str) -> Page:
+        provider = get_provider(key)
+        host = urlparse(provider.url).netloc
         if key in self._pages and not self._pages[key].is_closed():
-            return self._pages[key]
+            page = self._pages[key]
+            if host and host in page.url:
+                return page
+            try:
+                await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
+                return page
+            except Exception:  # noqa: BLE001 - 导航失败则重建
+                pass
         if self._context is None or not self._alive():
             await self.start()
         page = await self._context.new_page()
         self._pages[key] = page
+        try:
+            await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
+        except Exception:  # noqa: BLE001 - 导航失败不阻断（登录页/网络异常）
+            pass
         return page
 
     def lock(self, key: str) -> asyncio.Lock:
@@ -125,6 +155,10 @@ class BrowserHub:
 
     async def close(self) -> None:
         """关闭浏览器（persistent 关闭自己；cdp 只断开不关用户浏览器）。"""
+        async with self._op_lock():
+            await self._close_locked()
+
+    async def _close_locked(self) -> None:
         if not self._cdp:
             try:
                 if self._context is not None:
