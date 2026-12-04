@@ -101,18 +101,18 @@ def submit(platform: str, prompt: str, consumer: str = "") -> str:
 def _run(tid: str, platform: str, prompt: str, consumer: str) -> None:
     """后台执行：严格串行（scheduler.queue），结果写回 task。"""
     task_store.update(tid, status="running")
-    _log_task(tid, platform, prompt, "running")
+    _log_task(tid, platform, "running")
     try:
         from tutor.ask import ask_llm
 
         with scheduler.queue:  # 严格串行（绝不并发，与直接 ask 同锁）
             result = ask_llm(platform, prompt, consumer=consumer)
         task_store.update(tid, status="done", result=result)
-        _log_task(tid, platform, prompt, "done",
+        _log_task(tid, platform, "done",
                   f"{result.get('platform','')} 完成, 长度{len(result.get('answer',''))}")
     except Exception as exc:  # noqa: BLE001 - 失败写回 task（含平台冷却）
         task_store.update(tid, status="error", error=str(exc))
-        _log_task(tid, platform, prompt, "error", str(exc))
+        _log_task(tid, platform, "error", str(exc))
 
 
 def get_task(tid: str) -> dict[str, Any] | None:
@@ -126,12 +126,12 @@ _LOG_MAX = 100
 _LOG_LOCK = threading.Lock()
 
 
-def _log_task(tid: str, platform: str, prompt: str, status: str, detail: str = "",
+def _log_task(tid: str, platform: str, status: str, detail: str = "",
               *, tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
               duration_ms: int = 0, consumer: str = "") -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
-            "task_id": tid, "platform": platform, "prompt": prompt[:120],
+            "task_id": tid, "platform": platform,
             "status": status, "detail": detail[:200], "ts": time.time(),
             "tokens_in": tokens_in, "tokens_out": tokens_out,
             "cached_tokens": cached_tokens, "duration_ms": duration_ms,
@@ -158,16 +158,16 @@ def estimate_tokens(text: str) -> int:
     return max(1, int(cn / CN_CHARS_PER_TOKEN + en / EN_CHARS_PER_TOKEN))
 
 
-def log_task(platform: str, prompt: str, status: str, detail: str = "",
+def log_task(platform: str, status: str, detail: str = "",
              tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
              duration_ms: int = 0, consumer: str = "") -> str:
     """记一条**用量日志**（每次调用一条，字段对齐 chat-clone 的 usage_log）。
 
     tokens_in = 总输入（含缓存），tokens_out = 输出，cached_tokens = 前缀缓存命中，
-    duration_ms = 耗时。前端任务日志表直接展示这些。
+    duration_ms = 耗时。前端任务日志表直接展示这些。不存提示词文本（省空间）。
     """
     tid = uuid.uuid4().hex[:12]
-    _log_task(tid, platform, prompt, status, detail,
+    _log_task(tid, platform, status, detail,
               tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached_tokens,
               duration_ms=duration_ms, consumer=consumer)
     _persist_log()
@@ -244,7 +244,7 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
     except Exception:  # noqa: BLE001 - 统计失败不影响主流程
         pass
 
-    log_task(platform, prompt, "done" if ok else "error",
+    log_task(platform, "done" if ok else "error",
              answer[:80] if answer else (error[:200] or ("缓存命中" if not is_real else "")),
              tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached,
              duration_ms=duration_ms, consumer=consumer)

@@ -74,7 +74,6 @@ export interface SchedulerStatus {
 export interface TaskLog {
   task_id: string
   platform: string
-  prompt: string
   status: string
   detail: string
   ts: number

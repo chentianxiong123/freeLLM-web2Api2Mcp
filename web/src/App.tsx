@@ -214,7 +214,6 @@ function TasksPanel({ tasks, usage, refresh }: {
                 <TableHead>时间</TableHead>
                 <TableHead>下游</TableHead>
                 <TableHead>平台</TableHead>
-                <TableHead>提示词</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead className="text-right">输入</TableHead>
                 <TableHead className="text-right">缓存</TableHead>
@@ -226,7 +225,7 @@ function TasksPanel({ tasks, usage, refresh }: {
             <TableBody>
               {tasks.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                     暂无任务
                   </TableCell>
                 </TableRow>
@@ -240,7 +239,6 @@ function TasksPanel({ tasks, usage, refresh }: {
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{t.consumer || '—'}</TableCell>
                     <TableCell>{t.platform}</TableCell>
-                    <TableCell className="max-w-[260px] truncate">{t.prompt}</TableCell>
                     <TableCell>
                       <Badge
                         variant={
