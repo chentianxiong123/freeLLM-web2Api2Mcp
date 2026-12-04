@@ -75,7 +75,6 @@ export interface TaskLog {
   task_id: string
   platform: string
   status: string
-  detail: string
   ts: number
   /** 总输入（含缓存部分） */
   tokens_in?: number

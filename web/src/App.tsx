@@ -219,13 +219,12 @@ function TasksPanel({ tasks, usage, refresh }: {
                 <TableHead className="text-right">缓存</TableHead>
                 <TableHead className="text-right">输出</TableHead>
                 <TableHead className="text-right">耗时</TableHead>
-                <TableHead>详情</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {tasks.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     暂无任务
                   </TableCell>
                 </TableRow>
@@ -261,7 +260,6 @@ function TasksPanel({ tasks, usage, refresh }: {
                     <TableCell className="whitespace-nowrap text-right text-muted-foreground tabular-nums">
                       {t.duration_ms ? `${(t.duration_ms / 1000).toFixed(1)}s` : '—'}
                     </TableCell>
-                    <TableCell className="max-w-[220px] truncate text-muted-foreground">{t.detail}</TableCell>
                   </TableRow>
                 )
               })}

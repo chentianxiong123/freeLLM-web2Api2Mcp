@@ -120,5 +120,5 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             sysapi.notify(platform, False)
             # 失败也算输入：上游确实被问了（秘塔已算过），输出为 0
             tasks.record_call(platform, consumer, prompt, "", ok=False, is_real=True,
-                              duration_ms=int((time.time() - t0) * 1000), error=str(exc))
+                              duration_ms=int((time.time() - t0) * 1000))
             raise
