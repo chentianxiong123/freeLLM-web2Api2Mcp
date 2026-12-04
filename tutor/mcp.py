@@ -77,19 +77,16 @@ def web2mcp_handshake(ctx: Context) -> str:
     **对话开始时必须先调这个**，拿回一个 token。之后调用 web_search / web_research /
     ask_web_llm 时，都把 token 参数设成同一个值。同一对话窗口内一直用这个 token
     （不要重新握手），才能续接同一个上游会话；换到另一个对话窗口则重新握手拿新的。
+
+    握到哪个上游平台由服务端调度（下游无感），绑死后不再换，直到重新握手。
     """
-    import re
     import uuid
 
-    # 带上客户端名（从 header 拿），便于会话页辨认「谁在调」
-    client = "anon"
-    if ctx and ctx.request_context and ctx.request_context.request:
-        auth = ctx.request_context.request.headers.get("authorization", "")
-        if auth.lower().startswith("bearer "):
-            raw = re.sub(r"[^a-zA-Z0-9_-]", "-", auth[7:].strip())[:20]
-            if raw:
-                client = raw
+    client = _client_name(ctx)
     token = f"{client}-{uuid.uuid4().hex[:8]}"
+
+    # 握手调度：挑一个空闲平台绑上（黑盒：下游不知道绑了谁）
+    _bind_on_handshake(token)
     return (
         f"你的专属 token：`{token}`\n\n"
         f"之后调用 web_search / web_research / ask_web_llm 时，"
@@ -97,6 +94,38 @@ def web2mcp_handshake(ctx: Context) -> str:
         f"同一个对话窗口内一直用这个 token，不要重新握手——这样才能续接同一个上游会话。\n"
         f"如果丢失 token 或换到另一个对话窗口，再调一次本工具拿新的。"
     )
+
+
+def _client_name(ctx: Context | None) -> str:
+    """从 Authorization header 取客户端名（便于会话页辨认「谁在调」）。"""
+    import re
+
+    if not ctx or not ctx.request_context or not ctx.request_context.request:
+        return "anon"
+    auth = ctx.request_context.request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        raw = re.sub(r"[^a-zA-Z0-9_-]", "-", auth[7:].strip())[:20]
+        if raw:
+            return raw
+    return "anon"
+
+
+def _bind_on_handshake(token: str) -> None:
+    """握手时调度：从服务候选池里挑一个空闲平台，绑上。
+
+    空闲 = 已登录 + 已启用 + 未冷却。优先挑搜索和研究都参与的平台
+    （一个平台管两个服务）；这种为空时退到任一服务的池。
+    """
+    from tutor.binding import bindings
+    from tutor.config import handshake_candidates
+    from tutor.scheduler import scheduler
+
+    idle = scheduler.idle_map()
+    for cand in handshake_candidates():
+        plat = scheduler.pick_idle({k: bool(idle.get(k, False)) for k in cand})
+        if plat:
+            bindings.bind(token, plat)
+            return
 
 
 @mcp.tool()
@@ -124,7 +153,8 @@ async def ask_web_llm(
         return NEED_TOKEN
     if platform == "auto":
         raise ValueError("auto 暂不支持，请显式指定平台")
-    r = await ask_llm_async(platform, prompt, consumer=token, model=model)
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model,
+                            session=f"raw:{platform}")
     return r["answer"]
 
 
@@ -153,22 +183,23 @@ async def web_research(topic: str, ctx: Context, token: str = "") -> str:
 
 
 async def _ask_service(kind: str, prompt: str, token: str) -> str:
-    """走某服务候选池提问。
+    """走某服务的绑定平台提问。
 
-    TODO(绑定方案)：现在临时取池首条目。正确实现是
-    (consumer, 服务) → 平台+模式 的硬绑定：首次调用从池里选一个并锁住，
-    之后一辈子走绑定的那个（平台会话的模式一旦建立不能切，
-    所以 search/research 也不能共享会话）。
+    平台由握手时的绑定决定（纯靠 token 找，按 token 走）；
+    会话按 (token, 服务) 分，搜索/研究各开各的。
     """
-    pool = service_pool(kind)
-    if not pool:
-        label = "搜索" if kind == "search" else "研究"
-        return (f"「{label}」服务候选池为空，请到控制台总览页点开供应商的「详情/编辑」，"
-                f"勾选该平台「参与」该服务。")
-    entry = pool[0]
+    from tutor.binding import bindings
+
+    platform = bindings.get(token)
+    if not platform:
+        return ("错误：token 没有绑定。请调用 `web2mcp_handshake()` 拿新 token 再试。")
+    # 该平台上为这个服务配的模式/超时（没配则用平台默认）
+    entry = next((p for p in service_pool(kind) if p.get("platform") == platform), None)
     r = await ask_llm_async(
-        entry["platform"], prompt, consumer=token,
-        model=entry.get("model", ""), timeout=float(entry.get("timeout", 90)),
+        platform, prompt, consumer=token,
+        model=(entry or {}).get("model", ""),
+        timeout=float((entry or {}).get("timeout", 90)),
+        session=kind,
     )
     return r["answer"]
 

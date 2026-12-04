@@ -335,6 +335,28 @@ def set_service(kind: str, platform: str, model: str, timeout: float,
     return get_services()
 
 
+def service_platforms(kind: str) -> list[str]:
+    """某服务候选池里的平台（去重保序）。"""
+    seen: list[str] = []
+    for p in service_pool(kind):
+        k = p.get("platform")
+        if k and k not in seen:
+            seen.append(k)
+    return seen
+
+
+def handshake_candidates() -> tuple[list[str], list[str]]:
+    """握手候选：(搜索+研究都参与的平台, 只在其中一个服务里的平台)。
+
+    一个平台要管两个服务，优先挑两个都参与的；这种为空时退到后者。
+    """
+    s = set(service_platforms("search"))
+    r = set(service_platforms("research"))
+    both = [p for p in s & r]
+    rest = [p for p in list(s | r) if p not in both]
+    return both, rest
+
+
 def service_pool(kind: str) -> list[dict]:
     """某服务的候选池（供路由用）：[{platform, model, timeout}]。"""
     return list(get_services()[kind].get("pool") or [])

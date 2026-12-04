@@ -255,6 +255,25 @@ class Scheduler:
         cid = self.affinity.get(consumer, platform)
         return RouteDecision(platform, conversation_id=cid or "")
 
+    def pick_idle(self, candidates: dict[str, bool],
+               weights: dict[str, int] | None = None) -> str | None:
+        """挑一个空闲平台（已启用+已登录+未冷却），池内加权轮换。
+
+        候选范围由 candidates 决定（不在里面的不参与）。
+        """
+        return self._pick_platform(candidates or {}, weights or {})
+
+    def idle_map(self) -> dict[str, bool]:
+        """可参与轮换的平台：已启用+已登录（未冷却在 _pick_platform 里排除）。"""
+        from tutor.hub import _state as hub_state
+        from tutor.config import load_providers
+
+        s = hub_state()
+        return {
+            k: bool(s.get("enabled", {}).get(k, False) and s.get("login", {}).get(k))
+            for k in load_providers()
+        }
+
     def _pick_platform(
         self, enabled: dict[str, bool], weights: dict[str, int]
     ) -> str | None:

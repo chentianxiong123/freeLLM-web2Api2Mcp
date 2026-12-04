@@ -29,6 +29,7 @@ from tutor import ask
 from tutor import cookies
 from tutor import login as tutor_login
 from tutor import sessions
+from tutor.binding import bindings
 from tutor import tasks
 from tutor.scheduler import scheduler
 from tutor.config import (
@@ -422,6 +423,30 @@ def api_set_enabled(req: EnabledReq) -> dict:
     return ask.set_enabled(req.platform, req.enabled)
 
 
+# ---------- 握手绑定表（token → 平台）----------
+@app.get("/api/bindings")
+def api_bindings() -> list[dict]:
+    """握手绑定表：token → 平台（一次握手绑死，落盘持久）。"""
+    return bindings.list()
+
+
+class BindingReq(BaseModel):
+    token: str
+
+
+@app.post("/api/bindings/unbind")
+def api_binding_unbind(req: BindingReq) -> dict:
+    """解绑一个 token（下次提问需重新握手）。"""
+    ok = bindings.unbind(req.token)
+    return {"ok": ok}
+
+
+@app.post("/api/bindings/clear")
+def api_binding_clear() -> dict:
+    """清空全部握手绑定。"""
+    return {"cleared": bindings.clear()}
+
+
 @app.get("/api/platforms")
 def api_platforms() -> list[dict]:
     return ask.list_llms()
@@ -660,7 +685,8 @@ def api_check_all() -> dict:
 
 class SessionBindReq(BaseModel):
     consumer: str
-    platform: str
+    session: str
+    platform: str = ""
     cid: str = ""
     url: str = ""
     name: str = ""
@@ -668,7 +694,7 @@ class SessionBindReq(BaseModel):
 
 class SessionReq(BaseModel):
     consumer: str
-    platform: str
+    session: str
 
 
 # 后台打开任务引用集：create_task 返回的 task 若不被强引用，可能被 GC 提前回收
@@ -693,13 +719,14 @@ def api_session_bind(req: SessionBindReq) -> dict:
     """绑定/覆盖一个会话（强绑定）。"""
     if not req.cid and not req.url:
         raise ValueError("cid 或 url 至少一个")
-    return sessions.pool.bind(req.consumer, req.platform, req.cid, req.url, req.name)
+    return sessions.pool.bind(req.consumer, req.session, req.cid, req.url,
+                             platform=req.platform, name=req.name)
 
 
 @app.post("/api/sessions/unbind")
 def api_session_unbind(req: SessionReq) -> dict:
     """解绑一个会话。"""
-    ok = sessions.pool.unbind(req.consumer, req.platform)
+    ok = sessions.pool.unbind(req.consumer, req.session)
     return {"ok": ok}
 
 
@@ -717,12 +744,12 @@ async def api_session_open(req: SessionReq) -> dict:
     导航在后台 task 里跑（goto 最长 45s 不能挂住 API，也不能破坏主线程）。
     async def：必须与 BrowserHub 同 event loop（sync def 会另开 loop，撞 asyncio.Lock 的 loop 绑定）。
     """
-    entry = sessions.pool.get(req.consumer, req.platform)
+    entry = sessions.pool.get(req.consumer, req.session)
     url = (entry or {}).get("url") or ""
     if not url:
         raise HTTPException(status_code=404, detail="该会话没有存过 URL")
 
-    _spawn_open(url, req.platform)
+    _spawn_open(url, (entry or {}).get("platform") or "")
     return {"accepted": True, "url": url}
 
 

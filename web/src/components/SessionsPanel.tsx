@@ -14,15 +14,16 @@ interface Props {
 
 export default function SessionsPanel({ sessions, plats, refresh }: Props) {
   const [consumer, setConsumer] = useState('')
+  const [session, setSession] = useState('search')
   const [platform, setPlatform] = useState('')
   const [url, setUrl] = useState('')
 
   const bind = async () => {
-    if (!platform) {
-      alert('先选平台')
+    if (!session.trim()) {
+      alert('先填会话槽')
       return
     }
-    await api.sessionBind({ consumer, platform, url })
+    await api.sessionBind({ consumer, session: session.trim(), platform, url })
     refresh()
   }
 
@@ -42,12 +43,19 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
               value={consumer}
               onChange={(e) => setConsumer(e.target.value)}
             />
+            <Input
+              className="w-[140px]"
+              placeholder="会话槽"
+              title="search / research / raw:平台"
+              value={session}
+              onChange={(e) => setSession(e.target.value)}
+            />
             <select
               className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
             >
-              <option value="">选平台</option>
+              <option value="">（自动）</option>
               {plats.map((p) => (
                 <option key={p.key} value={p.key}>
                   {p.name}
@@ -89,6 +97,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
             <TableHeader>
               <TableRow>
                 <TableHead>token</TableHead>
+                <TableHead>会话槽</TableHead>
                 <TableHead>平台</TableHead>
                 <TableHead>调用</TableHead>
                 <TableHead>会话 URL</TableHead>
@@ -99,7 +108,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
             <TableBody>
               {sessions.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                     暂无会话绑定
                   </TableCell>
                 </TableRow>
@@ -107,6 +116,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
               {sessions.map((s) => (
                 <TableRow key={s.key}>
                   <TableCell className="whitespace-nowrap">{s.consumer}</TableCell>
+                  <TableCell className="whitespace-nowrap">{s.session}</TableCell>
                   <TableCell>{s.platform}</TableCell>
                   <TableCell className="whitespace-nowrap">{s.calls ?? 0}</TableCell>
                   <TableCell className="max-w-[300px] truncate text-muted-foreground">{s.url}</TableCell>
@@ -121,7 +131,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
                         title="后台在浏览器里打开该会话（新开 tab，不阻塞、不影响后台任务）"
                         onClick={async () => {
                           try {
-                            await api.sessionOpen(s.consumer, s.platform)
+                            await api.sessionOpen(s.consumer, s.session)
                             alert('已提交，浏览器正在后台打开该会话')
                           } catch (e) {
                             alert('打开失败：' + (e as Error).message)
@@ -135,7 +145,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
                         size="sm"
                         className="text-destructive hover:text-destructive"
                         onClick={async () => {
-                          await api.sessionUnbind(s.consumer, s.platform)
+                          await api.sessionUnbind(s.consumer, s.session)
                           refresh()
                         }}
                       >

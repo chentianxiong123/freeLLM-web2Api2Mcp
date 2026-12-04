@@ -48,14 +48,10 @@ async def _open_ready_async(page, provider) -> None:
 
 def _enabled_map() -> dict[str, bool]:
     """enabled 开关（与 hub 一致：默认关）且已登录，才参与轮换。"""
-    from tutor.hub import _state as hub_state
-
-    s = hub_state()
-    return {k: bool(s.get("enabled", {}).get(k, False) and s.get("login", {}).get(k))
-            for k in load_providers()}
+    return scheduler.idle_map()
 
 
-async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", timeout: float = 90.0) -> dict:
+async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", timeout: float = 90.0, session: str = "raw") -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
     consumer 为下游身份（token 派生），绑定持久会话。
@@ -91,7 +87,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
 
             drv = get_driver(platform)(page, provider)
             # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
-            entry = sessions.pool.get(consumer, platform)
+            # 会话槽区分：search/research 各开各的会话（平台会话的模式不能切）
+            entry = sessions.pool.get(consumer, session)
             if entry and entry.get("url"):
                 await drv.goto_session(entry["url"])
             elif cid:
@@ -108,7 +105,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
 
             scheduler.commit(consumer, platform, prompt, result_cid, answer)
             if result_cid:
-                sessions.pool.bind(consumer, platform, result_cid, result_url)
+                sessions.pool.bind(consumer, session, result_cid, result_url,
+                                   platform=platform)
             sysapi.notify(platform, True)
             # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,
