@@ -20,7 +20,7 @@ def main() -> None:
         help="以 HTTP 传输运行(Streamable HTTP,供客户端连接 URL);不加则 stdio",
     )
     parser.add_argument("--host", default="127.0.0.1", help="HTTP 监听地址")
-    parser.add_argument("--port", type=int, default=8788, help="HTTP 监听端口")
+    parser.add_argument("--port", type=int, default=8789, help="HTTP 监听端口")
     args = parser.parse_args()
 
     if args.http:

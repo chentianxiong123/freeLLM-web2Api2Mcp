@@ -44,6 +44,27 @@ from tutor.config import (
 
 app = FastAPI(title="Web2MCP 控制台")
 
+# 单端口双功能：/mcp 给 MCP 下游（跨机可用），其余给管理台
+# 避免多开端口（8787/8788/8789 会撞），MCP 与 UI 共享同一进程/hub/会话
+from contextlib import asynccontextmanager  # noqa: E402
+
+from tutor.mcp import mcp as mcp_server  # noqa: E402
+
+_mcp_app = mcp_server.streamable_http_app(
+    streamable_http_path="/", stateless_http=False
+)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    # MCP session manager 的 task group 靠 lifespan 初始化（mount 子 app 不会自动跑）
+    async with _mcp_app.router.lifespan_context(_mcp_app):
+        yield
+
+
+app = FastAPI(title="Web2MCP 控制台", lifespan=_lifespan)
+app.mount("/mcp", _mcp_app, name="mcp")
+
 # 前端：优先托管 React 构建产物（web/dist），存在则 SPA；否则回退内置 HTML
 WEB_DIST = ROOT / "web" / "dist"
 _web_assets = WEB_DIST / "assets"
