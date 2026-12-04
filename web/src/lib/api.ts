@@ -84,12 +84,25 @@ export interface PlatformCookieInfo {
   cookies: { name: string; domain: string; path: string; expires: number | null; value_len: number }[]
 }
 
+export interface MindBind {
+  platform: string
+  model: string
+  timeout: number
+  models?: string[]
+}
+export interface Minds {
+  [kind: string]: MindBind
+}
+
 export const api = {
   platforms: () => j<Platform[]>('/api/platforms'),
   browser: () => j<BrowserInfo>('/api/browser'),
   setBrowser: (value: string) => j<BrowserInfo>('/api/browser', json({ value })),
   settings: () => j<Settings>('/api/settings'),
   setSettings: (s: Partial<Settings>) => j<Settings>('/api/settings', json(s)),
+  minds: () => j<Minds>('/api/minds'),
+  setMind: (kind: string, platform: string, model: string, timeout: number) =>
+    j<Minds>('/api/minds', json({ kind, platform, model, timeout })),
   setEnabled: (platform: string, enabled: boolean) =>
     j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),
   checkLogin: (key: string) => j<{ key: string; logged_in: boolean }>(`/api/login/check?key=${key}`, { method: 'POST' }),

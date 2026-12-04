@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import LoginStateDialog from '@/components/LoginStateDialog'
+import MindBindCard from '@/components/MindBindCard'
 
 export default function SettingsPanel({ refresh }: { refresh: () => void }) {
   const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number } | null>(null)
@@ -126,6 +127,8 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
           </div>
         </CardContent>
       </Card>
+
+      <MindBindCard />
 
       <LoginStateDialog open={dialogOpen} onOpenChange={setDialogOpen} />
     </div>
