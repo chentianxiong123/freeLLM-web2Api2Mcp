@@ -707,8 +707,10 @@ def api_session_unbind(req: SessionReq) -> dict:
 
 @app.post("/api/sessions/clear")
 def api_session_clear() -> dict:
-    """清空整个会话池。"""
-    return {"cleared": sessions.pool.clear()}
+    """清空整个会话池，连带孤儿 usage history（consumer 已无绑定的缓存追踪）。"""
+    cleared = sessions.pool.clear()
+    pruned = tasks.prune_orphan_history()
+    return {"cleared": cleared, "pruned_history": pruned}
 
 
 @app.post("/api/sessions/open")

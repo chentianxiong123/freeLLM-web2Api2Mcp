@@ -203,6 +203,31 @@ def usage_stats() -> dict:
         return _empty_usage()
 
 
+def prune_orphan_history() -> int:
+    """删掉已无任何会话绑定的 consumer:platform 缓存追踪（会话清空后残留）。
+
+    usage.history 只是上游前缀缓存的追踪（per consumer:platform），
+    不用于 token 计价；会话清空（解绑全部 token）后这些条目成孤儿，顺手清掉，
+    避免「明明解绑了 token，usage 里还留着它的缓存追踪」的不一致感。
+    """
+    from tutor.sessions import pool
+    alive = pool.consumers()
+    try:
+        with _USAGE_LOCK:
+            u = json.loads(_USAGE_FILE.read_text(encoding="utf-8")) if _USAGE_FILE.exists() else None
+            if u is None:
+                return 0
+            h = u.get("history") or {}
+            dead = [k for k in h if k.split(":", 1)[0] not in alive]
+            for k in dead:
+                del h[k]
+            if dead:
+                _USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
+            return len(dead)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def record_call(platform: str, consumer: str, prompt: str, answer: str,
                 *, ok: bool = True, is_real: bool = True,
                 duration_ms: int = 0) -> None:

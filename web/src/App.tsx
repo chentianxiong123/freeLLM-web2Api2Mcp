@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Input } from '@/components/ui/input'
 import OverviewTab from '@/components/OverviewTab'
 import SessionsPanel from '@/components/SessionsPanel'
 import SettingsPanel from '@/components/SettingsPanel'
@@ -124,7 +125,7 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="tasks">
-            <TasksPanel tasks={tasks} usage={usage} refresh={refresh} />
+            <TasksPanel tasks={tasks} usage={usage} plats={plats} refresh={refresh} />
           </TabsContent>
 
           <TabsContent value="settings">
@@ -136,9 +137,10 @@ export default function App() {
   )
 }
 
-function TasksPanel({ tasks, usage, refresh }: {
+function TasksPanel({ tasks, usage, plats, refresh }: {
   tasks: TaskLog[]
   usage: UsageStats | null
+  plats: Platform[]
   refresh: () => void
 }) {
   const n = (v: number | undefined) => (v ?? 0).toLocaleString()
@@ -148,6 +150,7 @@ function TasksPanel({ tasks, usage, refresh }: {
   const msgs = usage?.message_count ?? 0
   return (
     <div className="space-y-4">
+      <TestAsk plats={plats} />
       {/* 顶部统计卡片：真实产出 / 真实输入 / 前缀缓存命中 */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card>
@@ -200,6 +203,7 @@ function TasksPanel({ tasks, usage, refresh }: {
             variant="outline"
             size="sm"
             onClick={async () => {
+              if (!window.confirm('确定清空全部任务日志？此操作不可恢复')) return
               await api.tasksClear()
               refresh()
             }}
@@ -234,7 +238,7 @@ function TasksPanel({ tasks, usage, refresh }: {
                 return (
                   <TableRow key={t.task_id}>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {new Date(t.ts * 1000).toLocaleTimeString()}
+                      {new Date(t.ts * 1000).toLocaleString()}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{t.consumer || '—'}</TableCell>
                     <TableCell>{t.platform}</TableCell>
@@ -268,5 +272,89 @@ function TasksPanel({ tasks, usage, refresh }: {
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+function TestAsk({ plats }: { plats: Platform[] }) {
+  const [platform, setPlatform] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [out, setOut] = useState<{ answer: string; platform: string; cid: string; cached: boolean } | null>(null)
+  const [err, setErr] = useState('')
+
+  const run = async () => {
+    if (!platform || !prompt.trim() || busy) return
+    setBusy(true)
+    setErr('')
+    setOut(null)
+    let done = false
+    try {
+      const { task_id } = await api.askSubmit(platform, prompt.trim(), '', 'console')
+      for (let i = 0; i < 120 && !done; i++) {
+        await new Promise((r) => setTimeout(r, 2000))
+        const t = await api.task(task_id)
+        if (t.status === 'done') {
+          setOut({
+            answer: t.result?.answer ?? '',
+            platform: t.result?.platform ?? platform,
+            cid: t.result?.conversation_id ?? '',
+            cached: !!t.result?.cached,
+          })
+          done = true
+        } else if (t.status === 'error') {
+          setErr(t.error ?? '失败')
+          done = true
+        }
+      }
+      if (!done) setErr('超时（4 分钟未完成）')
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+    setBusy(false)
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <CardTitle className="flex items-center gap-2">
+          <Bot className="h-4 w-4" /> 测试提问（手动打一个平台，验证连通）
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+            value={platform}
+            onChange={(e) => setPlatform(e.target.value)}
+          >
+            <option value="">选平台</option>
+            {plats.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <Input
+            className="min-w-[240px] flex-1"
+            placeholder="问题（会真实发给该平台）"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') run() }}
+          />
+          <Button onClick={run} disabled={busy} className="gap-1.5">
+            <Bot className="h-4 w-4" /> {busy ? '提问中…' : '提问'}
+          </Button>
+        </div>
+        {err && <div className="text-sm text-destructive">{err}</div>}
+        {out && (
+          <div className="rounded-md border bg-muted/30 p-3 text-sm">
+            <div className="mb-1 text-xs text-muted-foreground">
+              {out.platform} · {out.cached ? '缓存命中' : `cid: ${out.cid || '—'}`}
+            </div>
+            <div className="whitespace-pre-wrap">{out.answer}</div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }

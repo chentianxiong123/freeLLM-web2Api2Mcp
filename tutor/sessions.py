@@ -116,6 +116,11 @@ class SessionPool:
         with self._lock:
             return len(self._m)
 
+    def consumers(self) -> set[str]:
+        """现存绑定的 token 集合（孤儿 history 清理用）。"""
+        with self._lock:
+            return {v.get("consumer") for v in self._m.values()}
+
     # ---- 平台绑定（一次握手绑死）----
     def reserve(self, consumer: str, session: str, platform: str) -> None:
         """握手时预留：把平台写到这个会话槽（会话内容稍后填充）。
