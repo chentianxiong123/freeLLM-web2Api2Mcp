@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import subprocess
 import sys
 from pathlib import Path
@@ -51,6 +52,7 @@ app = FastAPI(title="Web2MCP 控制台")
 # 避免多开端口（8787/8788/8789 会撞），MCP 与 UI 共享同一进程/hub/会话
 from contextlib import asynccontextmanager  # noqa: E402
 
+from tutor.browser import notify_done  # noqa: E402
 from tutor.mcp import mcp as mcp_server  # noqa: E402
 
 _mcp_app = mcp_server.streamable_http_app(
@@ -62,7 +64,41 @@ _mcp_app = mcp_server.streamable_http_app(
 async def _lifespan(app: FastAPI):
     # MCP session manager 的 task group 靠 lifespan 初始化（mount 子 app 不会自动跑）
     async with _mcp_app.router.lifespan_context(_mcp_app):
+        # 启动时后台巡检 enabled 平台登录态（未登录报错+通知，不持续检查）
+        asyncio.create_task(_startup_login_check())
         yield
+
+
+async def _startup_login_check() -> None:
+    """启动时后台巡检 enabled 平台登录态（不持续检查，启动时一次）。
+
+    未登录 → 报错日志 + 系统通知 + 纠正 state.json（防止 cookie selector 误报）。
+    """
+    await asyncio.sleep(5)  # 让 HTTP 先起，不阻塞
+    try:
+        from tutor.async_driver import AsyncWebDriver
+        from tutor.ask import _save, _state
+        from tutor.config import get_provider
+        from tutor.hub import BrowserHub, enabled_platforms
+
+        hub = BrowserHub.instance()
+        await hub.start()
+        for k in enabled_platforms():
+            try:
+                page = await hub.ensure_page(k)
+                drv = AsyncWebDriver(page, get_provider(k))
+                ok = await drv.check_logged_in()
+                status = "✅ 已登录" if ok else "❌ 未登录"
+                print(f"[启动巡检] {k}: {status}", flush=True)
+                if not ok:
+                    notify_done(k, False)
+                s = _state()
+                s["login"][k] = ok
+                _save(s)
+            except Exception as e:  # noqa: BLE001 - 单平台失败不阻断
+                print(f"[启动巡检] {k}: 检查失败 {str(e)[:80]}", flush=True)
+    except Exception as e:  # noqa: BLE001 - 巡检异常不影响服务
+        print(f"[启动巡检] 失败: {str(e)[:80]}", flush=True)
 
 
 app = FastAPI(title="Web2MCP 控制台", lifespan=_lifespan)

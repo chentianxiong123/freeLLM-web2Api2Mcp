@@ -13,6 +13,7 @@ import time
 from playwright.async_api import Locator, Page
 
 from tutor.config import Provider
+from tutor.browser import notify_captcha
 from tutor.driver import (
     CAPTCHA_SELECTORS,
     CAPTCHA_WAIT,
@@ -113,6 +114,24 @@ class AsyncWebDriver:
             pass
         await box.click()
 
+    async def set_model(self, model: str | None) -> None:
+        """切换平台模型/模式（秘塔：简洁/深入/深度研究；无配置则跳过）。"""
+        if not model:
+            return
+        models = self.p.models
+        if not models:
+            return
+        selector = models.get("selector", "").format(model=model)
+        if not selector:
+            return
+        try:
+            tab = self.page.locator(selector).first
+            if await tab.count():
+                await tab.click()
+                await self.page.wait_for_timeout(600)
+        except Exception:  # noqa: BLE001 - 模式切换失败不阻塞提问
+            pass
+
     async def send(self, text: str) -> None:
         box = await self.pick_input()
         if box is None:
@@ -202,6 +221,8 @@ class AsyncWebDriver:
         if await self._detect_captcha():
             if self.headless:
                 raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
+            # 弹系统通知叫人处理（不弹通知用户不知道在卡验证码）
+            notify_captcha(self.p.key)
             await asyncio.sleep(CAPTCHA_WAIT)
 
     def _extract_answer(self, text: str, prompt: str) -> str:
