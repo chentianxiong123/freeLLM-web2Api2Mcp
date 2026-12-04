@@ -1,0 +1,248 @@
+"""async 版选择器驱动：同 driver.py 逻辑，但配合 async page（BrowserHub 用）。
+
+与 driver.py 一一对应，区别仅在 await。用于常驻浏览器多 page 并发场景。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import re
+import time
+
+from playwright.async_api import Locator, Page
+
+from tutor.config import Provider
+from tutor.driver import (
+    CAPTCHA_SELECTORS,
+    CAPTCHA_WAIT,
+    CaptchaError,
+    FALLBACK_STABLE,
+    STABLE_ROUNDS,
+    TYPING_DELAY,
+    TYPING_MAX_LEN,
+)
+
+POLL = 2.0  # wait_answer 轮询间隔（秒）
+
+
+class AsyncWebDriver:
+    def __init__(self, page: Page, provider: Provider, headless: bool = False) -> None:
+        self.page = page
+        self.p = provider
+        self.headless = headless
+
+    # -- 输入框 --------------------------------------------------------
+
+    async def pick_input(self) -> Locator | None:
+        sels = [s for s in (self.p.input_selector, '[contenteditable="true"]',
+                            '[role="textbox"]', "textarea") if s]
+        seen: set[str] = set()
+        for sel in sels:
+            if sel in seen:
+                continue
+            seen.add(sel)
+            loc = self.page.locator(sel)
+            count = await loc.count()
+            if count == 0:
+                continue
+            for i in range(min(count, 15)):
+                c = loc.nth(i)
+                try:
+                    if await c.is_visible():
+                        return c
+                except Exception:  # noqa: BLE001 - 元素可能已 detach
+                    continue
+            if self.p.pick_largest_input and count > 1:
+                return await self._largest(loc)
+            return loc.first
+        return None
+
+    async def _largest(self, loc: Locator) -> Locator:
+        best, area = 0, -1
+        for i in range(await loc.count()):
+            box = await loc.nth(i).evaluate(
+                "el => {const r = el.getBoundingClientRect(); return r.width * r.height}"
+            )
+            if box > area:
+                best, area = i, box
+        return loc.nth(best)
+
+    # -- 会话操作 ------------------------------------------------------
+
+    async def new_chat(self) -> None:
+        if not self.p.open_new_chat:
+            return
+        try:
+            btn = self.page.get_by_text(self.p.new_chat_button_text, exact=True).first
+            if await btn.count() > 0:
+                await btn.click()
+                await self.page.wait_for_timeout(2000)
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            await self.page.keyboard.press(self.p.new_chat_shortcut)
+            await self.page.wait_for_timeout(2000)
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def _human_click(self, box: Locator) -> None:
+        """拟人点击：CDP 缓动+微抖轨迹（纯合成，不碰系统鼠标）。"""
+        try:
+            bb = await box.bounding_box()
+            if not bb:
+                await box.click()
+                return
+            tx = bb["x"] + bb["width"] / 2
+            ty = bb["y"] + bb["height"] / 2
+            cdp = await self.page.context.new_cdp_session(self.page)
+            x, y = tx + random.randint(-120, 120), ty + random.randint(-80, 80)
+            steps = random.randint(12, 22)
+            for i in range(1, steps + 1):
+                t = i / steps
+                ease = 1 - (1 - t) ** 3
+                cx = x + (tx - x) * ease + random.uniform(-1.5, 1.5)
+                cy = y + (ty - y) * ease + random.uniform(-1.5, 1.5)
+                await cdp.send("Input.dispatchMouseEvent", {
+                    "type": "mouseMoved", "x": cx, "y": cy})
+                await asyncio.sleep(random.uniform(0.008, 0.02))
+            await cdp.send("Input.dispatchMouseEvent", {
+                "type": "mouseMoved", "x": tx, "y": ty})
+        except Exception:  # noqa: BLE001 - 轨迹失败回退普通点击
+            pass
+        await box.click()
+
+    async def send(self, text: str) -> None:
+        box = await self.pick_input()
+        if box is None:
+            raise RuntimeError("未找到聊天输入框（请确认已登录/页面已就绪）")
+        try:
+            await box.wait_for(state="visible", timeout=15000)
+            await box.wait_for(state="enabled", timeout=10000)
+        except Exception:  # noqa: BLE001 - 不可见也尝试点击（回退）
+            pass
+        await self._human_click(box)
+        if len(text) <= TYPING_MAX_LEN:
+            await box.press_sequentially(text, delay=random.randint(*TYPING_DELAY))
+        else:
+            await box.fill(text)
+        if self.p.send_selector:
+            btn = self.page.locator(self.p.send_selector).first
+            await self._human_click(btn)
+        else:
+            await self.page.keyboard.press("Enter")
+
+    async def resume(self, cid: str) -> None:
+        url = self.p.conversation_url_fmt.format(base=self.p.url.rstrip("/"), id=cid)
+        await self.goto_session(url)
+
+    async def goto_session(self, url: str) -> None:
+        await self.page.goto(url, wait_until="domcontentloaded")
+        if self.p.ready_selector:
+            try:
+                await self.page.locator(self.p.ready_selector).first.wait_for(
+                    state="visible", timeout=20000
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        await self.page.wait_for_timeout(3000)
+
+    async def current_cid(self) -> str:
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            m = re.search(self.p.conversation_id_pattern, self.page.url)
+            if m:
+                return m.group(1)
+            await asyncio.sleep(0.5)
+        return ""
+
+    # -- 完成判定 ------------------------------------------------------
+
+    async def _generating(self) -> bool:
+        if not self.p.generating_selector:
+            return False
+        try:
+            return await self.page.locator(self.p.generating_selector).count() > 0
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def _messages_text(self) -> str:
+        if not self.p.message_list_selector:
+            return ""
+        try:
+            els = self.page.locator(self.p.message_list_selector)
+            n = await els.count()
+            if n == 0:
+                return ""
+            start = n - 1 if self.p.last_message_only else 0
+            txt = ""
+            for i in range(start, n):
+                txt += await els.nth(i).inner_text() + "\n"
+            return self._normalize(txt)
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _normalize(self, text: str) -> str:
+        if self.p.anchor_normalize:
+            text = re.sub(r"\s+", " ", text).strip()
+        text = re.sub(r"[（(]\s*[)）]", "", text)
+        return text
+
+    async def _detect_captcha(self) -> bool:
+        for sel in CAPTCHA_SELECTORS:
+            try:
+                if await self.page.locator(sel).count() > 0:
+                    return True
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    async def _wait_captcha(self, deadline: float) -> None:
+        if await self._detect_captcha():
+            if self.headless:
+                raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
+            await asyncio.sleep(CAPTCHA_WAIT)
+
+    def _extract_answer(self, text: str, prompt: str) -> str:
+        norm_prompt = self._normalize(prompt)
+        idx = text.find(norm_prompt)
+        ans = text[idx + len(norm_prompt):] if idx >= 0 else text
+        ans = ans.strip()
+        if len(ans) > self.p.answer_max_len:
+            ans = ans[: self.p.answer_max_len]
+        return ans or text
+
+    async def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
+        deadline = time.monotonic() + timeout
+        last, stable, saw_gen = "", 0, False
+        while time.monotonic() < deadline:
+            await self._wait_captcha(deadline)
+            txt = await self._messages_text()
+            if txt:
+                gen = await self._generating()
+                if gen:
+                    saw_gen = True
+                    continue
+                if txt == last:
+                    stable += 1
+                else:
+                    stable, last = 0, txt
+                need = STABLE_ROUNDS if saw_gen else (
+                    self.p.fallback_stable_rounds or FALLBACK_STABLE
+                )
+                if stable >= need:
+                    return self._extract_answer(txt, prompt)
+            await asyncio.sleep(POLL)
+        raise TimeoutError("等待回答超时")
+
+    async def check_logged_in(self) -> bool:
+        """用平台配置判断登录态（配合 login_signals 的前置实现）。"""
+        try:
+            if self.p.logged_in_selector:
+                return await self.page.locator(self.p.logged_in_selector).count() > 0
+            if self.p.logged_out_selector:
+                return await self.page.locator(self.p.logged_out_selector).count() == 0
+        except Exception:  # noqa: BLE001
+            return False
+        return False
