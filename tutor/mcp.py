@@ -138,6 +138,8 @@ async def web_search(query: str, ctx: Context, token: str = "") -> str:
     if not token:
         return NEED_TOKEN
     m = get_minds()["search"]
+    if not m.get("platform"):
+        return "「搜索」心智尚未绑定任何平台，请到控制台总览页点开对应供应商的「详情/编辑」完成绑定。"
     r = await ask_llm_async(
         m["platform"], query, consumer=token,
         model=m["model"], timeout=m["timeout"],
@@ -155,6 +157,8 @@ async def web_research(topic: str, ctx: Context, token: str = "") -> str:
     if not token:
         return NEED_TOKEN
     m = get_minds()["research"]
+    if not m.get("platform"):
+        return "「研究」心智尚未绑定任何平台，请到控制台总览页点开对应供应商的「详情/编辑」完成绑定。"
     r = await ask_llm_async(
         m["platform"], topic, consumer=token,
         model=m["model"], timeout=m["timeout"],

@@ -77,6 +77,133 @@ def load_providers() -> dict[str, Provider]:
     return _cache
 
 
+def reload_providers() -> None:
+    """清平台配置缓存（改完 tutor_platforms_data.json 必须调，否则读到旧的）。"""
+    global _cache
+    _cache = None
+
+
+def _write_platforms(raw: dict) -> None:
+    """写回平台配置（indent=1，与原文件格式一致，避免 git diff 被缩进重排污染）。"""
+    PLATFORM_DATA.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def platform_models(key: str) -> dict:
+    """某平台支持的模式（模型）配置：{list, default, meta, selector}。"""
+    p = get_provider(key)
+    m = p.models or {}
+    return {
+        "list": list(m.get("list") or []),
+        "default": m.get("default") or "",
+        "meta": dict(m.get("meta") or {}),
+        "selector": m.get("selector") or "",
+    }
+
+
+def save_platform_models(key: str, models: dict) -> dict:
+    """保存某平台支持的模式（模型）配置，写回 tutor_platforms_data.json。
+
+    只改 list / default / meta（UI 可编辑的部分）；
+    selector 是驱动内部配置（CSS 选择器），不给 UI 改，原样保留。
+    list 为空是合法状态（该平台无模式概念）→ 写回 models: null。
+    """
+    raw = json.loads(PLATFORM_DATA.read_text(encoding="utf-8"))
+    if key not in raw:
+        raise KeyError(f"未知平台: {key}")
+    old = raw[key].get("models") or {}
+    names = [str(x).strip() for x in (models.get("list") or []) if str(x).strip()]
+    if len(set(names)) != len(names):
+        raise ValueError("模式名重复")
+    # 空态 = 该平台无模式概念：把字段删掉（比写 null 更干净，不留痕）
+    if not names:
+        raw[key].pop("models", None)
+        _write_platforms(raw)
+        reload_providers()
+        return platform_models(key)
+    meta_in = models.get("meta") or {}
+    meta_out = {}
+    for n in names:
+        old_meta = (old.get("meta") or {}).get(n) or {}
+        new_meta = meta_in.get(n) or {}
+        meta_out[n] = {
+            "desc": str(new_meta.get("desc", old_meta.get("desc", ""))),
+            "speed": str(new_meta.get("speed", old_meta.get("speed", ""))),
+        }
+    default = str(models.get("default") or "")
+    if default not in names:
+        default = names[0]
+    raw[key]["models"] = {
+        "list": names,
+        "default": default,
+        "selector": old.get("selector", ""),   # 驱动配置，UI 不改
+        "meta": meta_out,
+    }
+    _write_platforms(raw)
+    reload_providers()
+    return platform_models(key)
+
+
+def rename_platform_model(key: str, old: str, new: str) -> dict:
+    """重命名模式，并同步修好引用它的心智绑定（settings.minds）。"""
+    new = new.strip()
+    if not new:
+        raise ValueError("新名字不能为空")
+    models = platform_models(key)
+    if old not in models["list"]:
+        raise ValueError(f"模式不存在: {old}")
+    if new in models["list"] and new != old:
+        raise ValueError(f"模式已存在: {new}")
+    names = [new if n == old else n for n in models["list"]]
+    meta = dict(models["meta"])
+    if old in meta:
+        meta[new] = meta.pop(old)
+    models["list"] = names
+    models["meta"] = meta
+    if models["default"] == old:
+        models["default"] = new
+    saved = save_platform_models(key, models)
+    # 同步心智引用
+    s = _settings()
+    changed = False
+    for kind, m in (s.get("minds") or {}).items():
+        if m.get("platform") == key and m.get("model") == old:
+            m["model"] = new
+            changed = True
+    if changed:
+        _save_settings(s)
+    return saved
+
+
+def drop_platform_model(key: str, name: str) -> dict:
+    """删除模式；正被心智引用时，引用改到该平台 default（无 default 则解绑）。
+
+    删到最后一个时，该平台回到「无模式概念」态（models: null）。
+    """
+    models = platform_models(key)
+    if name not in models["list"]:
+        raise ValueError(f"模式不存在: {name}")
+    models["list"] = [n for n in models["list"] if n != name]
+    models["meta"] = {k: v for k, v in models["meta"].items() if k != name}
+    if not models["list"]:
+        models["default"] = ""
+    elif models["default"] == name:
+        models["default"] = models["list"][0]
+    saved = save_platform_models(key, models)
+    s = _settings()
+    changed = False
+    for kind, m in (s.get("minds") or {}).items():
+        if m.get("platform") == key and m.get("model") == name:
+            if saved["default"]:
+                m["model"] = saved["default"]
+            else:
+                m["platform"] = ""
+                m["model"] = ""
+            changed = True
+    if changed:
+        _save_settings(s)
+    return saved
+
+
 def get_provider(key: str) -> Provider:
     providers = load_providers()
     if key not in providers:

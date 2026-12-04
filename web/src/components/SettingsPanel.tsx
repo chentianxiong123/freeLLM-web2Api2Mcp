@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Download, Upload, Save, Monitor, Database, KeyRound } from 'lucide-react'
+import { Download, Upload, Save, Monitor, Database } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import LoginStateDialog from '@/components/LoginStateDialog'
-import MindBindCard from '@/components/MindBindCard'
 
 export default function SettingsPanel({ refresh }: { refresh: () => void }) {
   const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number } | null>(null)
@@ -96,7 +95,7 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4" /> 登录态
+            <Database className="h-4 w-4" /> 登录态
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -127,8 +126,6 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
           </div>
         </CardContent>
       </Card>
-
-      <MindBindCard />
 
       <LoginStateDialog open={dialogOpen} onOpenChange={setDialogOpen} />
     </div>

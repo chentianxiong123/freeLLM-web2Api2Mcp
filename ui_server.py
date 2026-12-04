@@ -23,7 +23,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from tutor import ask
 from tutor import cookies
@@ -33,11 +33,15 @@ from tutor import tasks
 from tutor.scheduler import scheduler
 from tutor.config import (
     ROOT,
+    drop_platform_model,
     get_browser,
     get_cdp_url,
     get_interval,
     get_minds,
     get_mode,
+    platform_models,
+    rename_platform_model,
+    save_platform_models,
     set_browser,
     set_cdp_url,
     set_interval,
@@ -421,6 +425,69 @@ def api_set_enabled(req: EnabledReq) -> dict:
 @app.get("/api/platforms")
 def api_platforms() -> list[dict]:
     return ask.list_llms()
+
+
+@app.get("/api/platforms/models")
+def api_platform_models() -> dict:
+    """所有平台支持的模式（模型）清单：{平台key: [模式名, ...]}。"""
+    return {k: platform_models(k)["list"] for k in load_providers()}
+
+
+@app.get("/api/platforms/{key}/models")
+def api_get_models(key: str) -> dict:
+    """某平台支持的模式（模型）配置。"""
+    try:
+        return platform_models(key)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+
+
+class ModelsReq(BaseModel):
+    # 字段名不能叫 list（会遮蔽内置类型），用 alias 保持前端 wire 格式 {"list": [...]}
+    models_list: list[str] = Field(default_factory=list, alias="list")
+    default: str = ""
+    meta: dict = Field(default_factory=dict)
+
+    model_config = {"populate_by_name": True}
+
+
+@app.post("/api/platforms/{key}/models")
+def api_save_models(key: str, req: ModelsReq) -> dict:
+    """保存某平台支持的模式（模型）配置。"""
+    try:
+        return save_platform_models(key, {"list": req.models_list, "default": req.default,
+                                          "meta": req.meta})
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class RenameModelReq(BaseModel):
+    old: str
+    new: str
+
+
+@app.post("/api/platforms/{key}/models/rename")
+def api_rename_model(key: str, req: RenameModelReq) -> dict:
+    """重命名模式（同步修好引用它的心智绑定）。"""
+    try:
+        return rename_platform_model(key, req.old, req.new)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/platforms/{key}/models/{name}")
+def api_drop_model(key: str, name: str) -> dict:
+    """删除模式（正被心智引用时，引用改到该平台 default）。"""
+    try:
+        return drop_platform_model(key, name)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 AVAILABLE_BROWSERS = ["chrome", "msedge"]  # 系统浏览器（复用本机，不下载）

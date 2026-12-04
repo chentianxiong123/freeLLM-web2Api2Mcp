@@ -125,6 +125,15 @@ export interface Minds {
   [kind: string]: MindBind
 }
 
+/** 某平台支持的模式（模型）配置 */
+export interface PlatformModels {
+  list: string[]
+  default: string
+  meta: Record<string, { desc?: string; speed?: string }>
+  /** 驱动内部 CSS 选择器（UI 不改，只展示） */
+  selector?: string
+}
+
 export const api = {
   platforms: () => j<Platform[]>('/api/platforms'),
   browser: () => j<BrowserInfo>('/api/browser'),
@@ -134,6 +143,17 @@ export const api = {
   minds: () => j<Minds>('/api/minds'),
   setMind: (kind: string, platform: string, model: string, timeout: number) =>
     j<Minds>('/api/minds', json({ kind, platform, model, timeout })),
+  /** 某平台支持的模式（模型） */
+  platformModels: (key: string) => j<PlatformModels>(`/api/platforms/${key}/models`),
+  /** 保存某平台支持的模式（模型） */
+  savePlatformModels: (key: string, models: { list: string[]; default: string; meta: Record<string, { desc: string; speed: string }> }) =>
+    j<PlatformModels>(`/api/platforms/${key}/models`, json(models)),
+  /** 重命名模式（同步修好心智引用） */
+  renamePlatformModel: (key: string, old: string, newName: string) =>
+    j<PlatformModels>(`/api/platforms/${key}/models/rename`, json({ old, new: newName })),
+  /** 删除模式（正被心智引用时改到默认模式） */
+  dropPlatformModel: (key: string, name: string) =>
+    j<PlatformModels>(`/api/platforms/${key}/models/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   setEnabled: (platform: string, enabled: boolean) =>
     j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),
   checkLogin: (key: string) => j<{ key: string; logged_in: boolean }>(`/api/login/check?key=${key}`, { method: 'POST' }),

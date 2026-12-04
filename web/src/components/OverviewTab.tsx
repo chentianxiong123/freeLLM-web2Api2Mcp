@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import type { Platform, SchedulerStatus } from '@/lib/api'
+import { LogIn, Search, SlidersHorizontal, Timer } from 'lucide-react'
+import { type Platform, type SchedulerStatus } from '@/lib/api'
+import PlatformDialog from '@/components/PlatformDialog'
 
 interface Props {
   plats: Platform[]
@@ -11,6 +14,7 @@ interface Props {
 }
 
 export default function OverviewTab({ plats, sched, onToggle, refresh }: Props) {
+  const [editing, setEditing] = useState<Platform | null>(null)
   const logged = plats.filter((p) => p.logged_in).length
   const enabled = plats.filter((p) => p.enabled).length
   const cooling = Object.keys(sched?.cooling ?? {}).length
@@ -37,36 +41,48 @@ export default function OverviewTab({ plats, sched, onToggle, refresh }: Props) 
                 <div className="mb-3 break-all text-xs text-muted-foreground">{p.url}</div>
 
                 <div className="mb-3 flex flex-wrap gap-1.5">
-                  <Badge variant={p.enabled ? 'success' : 'muted'}>{p.enabled ? '🟢 启用' : '🔴 停用'}</Badge>
-                  <Badge variant={p.logged_in ? 'success' : 'muted'}>{p.logged_in ? '✅ 已登录' : '⬜ 未登录'}</Badge>
-                  <Badge variant={p.verified ? 'success' : 'warning'}>{p.verified ? '🔧 已验证' : '⚠️ 未验证'}</Badge>
+                  <Badge variant={p.enabled ? 'success' : 'muted'}>{p.enabled ? '启用中' : '已停用'}</Badge>
+                  <Badge variant={p.logged_in ? 'success' : 'muted'}>{p.logged_in ? '已登录' : '未登录'}</Badge>
+                  <Badge variant={p.verified ? 'success' : 'warning'}>{p.verified ? '已验证' : '未验证'}</Badge>
                 </div>
 
                 {remain !== undefined && (
-                  <div className="mb-3 text-xs text-amber-400">⏳ 冷却中 {remain}s</div>
+                  <div className="mb-3 flex items-center gap-1.5 text-xs text-amber-400">
+                    <Timer className="h-3.5 w-3.5" /> 冷却中 {remain}s
+                  </div>
                 )}
 
                 <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => onToggle(p.key, !p.enabled)}
+                    className="gap-1.5"
+                    onClick={() => setEditing(p)}
                   >
-                    {p.enabled ? '⏸ 停用' : '▶ 启用'}
+                    <SlidersHorizontal className="h-3.5 w-3.5" /> 详情/编辑
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
+                    onClick={() => onToggle(p.key, !p.enabled)}
+                  >
+                    {p.enabled ? '停用' : '启用'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
                     onClick={async () => {
                       const r = await fetch(`/api/login/start?key=${p.key}`, { method: 'POST' })
                       if (r.ok) alert(`已打开 ${p.name} 登录窗口，登录完关窗再点「检测」`)
                     }}
                   >
-                    🔑 登录
+                    <LogIn className="h-3.5 w-3.5" /> 登录
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
+                    className="gap-1.5"
                     onClick={async () => {
                       const r = await fetch(`/api/login/check?key=${p.key}`, { method: 'POST' })
                       const d = await r.json()
@@ -74,7 +90,7 @@ export default function OverviewTab({ plats, sched, onToggle, refresh }: Props) 
                       refresh()
                     }}
                   >
-                    🔍 检测
+                    <Search className="h-3.5 w-3.5" /> 检测
                   </Button>
                 </div>
               </CardContent>
@@ -82,6 +98,13 @@ export default function OverviewTab({ plats, sched, onToggle, refresh }: Props) 
           )
         })}
       </div>
+
+      <PlatformDialog
+        platform={editing}
+        open={editing !== null}
+        onOpenChange={(o) => { if (!o) setEditing(null) }}
+        refresh={refresh}
+      />
     </div>
   )
 }
