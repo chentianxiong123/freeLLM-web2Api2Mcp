@@ -69,9 +69,18 @@ def web2mcp_handshake(ctx: Context) -> str:
     ask_web_llm 时，都把 token 参数设成同一个值。同一对话窗口内一直用这个 token
     （不要重新握手），才能续接同一个上游会话；换到另一个对话窗口则重新握手拿新的。
     """
+    import re
     import uuid
 
-    token = uuid.uuid4().hex[:10]
+    # 带上客户端名（从 header 拿），便于会话页辨认「谁在调」
+    client = "anon"
+    if ctx and ctx.request_context and ctx.request_context.request:
+        auth = ctx.request_context.request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            raw = re.sub(r"[^a-zA-Z0-9_-]", "-", auth[7:].strip())[:20]
+            if raw:
+                client = raw
+    token = f"{client}-{uuid.uuid4().hex[:8]}"
     return (
         f"你的专属 token：`{token}`\n\n"
         f"之后调用 web_search / web_research / ask_web_llm 时，"
