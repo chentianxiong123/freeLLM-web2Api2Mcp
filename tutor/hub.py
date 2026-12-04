@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
-from tutor.browser import BROWSER_ARGS, STEALTH, channel
+from tutor.browser import BROWSER_ARGS, STEALTH, channel, restore_window
 from tutor.config import (
     DATA_DIR,
     get_cdp_url,
@@ -159,6 +159,26 @@ class BrowserHub:
         if key not in self._locks:
             self._locks[key] = asyncio.Lock()
         return self._locks[key]
+
+    async def open_session(self, url: str) -> dict:
+        """新开一个 tab 真正打开会话 URL，并把窗口调回桌面（用户可见）。
+
+        不动平台主 page（后台任务不受影响）；新 tab 不在 _pages 里，
+        是临时页，用户看完可自行关闭，close() 时随 context 一起关。
+        """
+        if self._context is None or not self._alive():
+            await self.start()
+        async with self._op_lock():
+            page = await self._context.new_page()
+            try:
+                await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            except Exception:  # noqa: BLE001 - 导航失败仍保留 tab（登录墙/网络异常）
+                pass
+            try:
+                await asyncio.to_thread(restore_window, page)
+            except Exception:  # noqa: BLE001 - 窗口调度失败不影响打开
+                pass
+            return {"url": page.url, "opened": True}
 
     async def close(self) -> None:
         """关闭浏览器（persistent 关闭自己；cdp 只断开不关用户浏览器）。"""

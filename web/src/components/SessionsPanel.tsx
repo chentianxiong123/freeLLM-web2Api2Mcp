@@ -124,17 +124,34 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
                     {new Date(s.last_used * 1000).toLocaleString()}
                   </TableCell>
                   <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive hover:text-destructive"
-                      onClick={async () => {
-                        await api.sessionUnbind(s.consumer, s.platform)
-                        refresh()
-                      }}
-                    >
-                      解绑
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        title="在浏览器里真正打开该会话（新开 tab，后台任务不受影响）"
+                        onClick={async () => {
+                          try {
+                            const r = await api.sessionOpen(s.consumer, s.platform)
+                            alert(`已在浏览器打开会话\n${r.url}`)
+                          } catch (e) {
+                            alert('打开失败：' + (e as Error).message)
+                          }
+                        }}
+                      >
+                        🔗 打开
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        onClick={async () => {
+                          await api.sessionUnbind(s.consumer, s.platform)
+                          refresh()
+                        }}
+                      >
+                        解绑
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

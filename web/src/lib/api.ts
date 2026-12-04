@@ -137,6 +137,9 @@ export const api = {
     j<Session>('/api/sessions/bind', json(s)),
   sessionUnbind: (consumer: string, platform: string) =>
     j<{ ok: boolean }>('/api/sessions/unbind', json({ consumer, platform })),
+  /** 在浏览器里真正打开该会话（新开 tab + 窗口调回桌面） */
+  sessionOpen: (consumer: string, platform: string) =>
+    j<{ url: string; opened: boolean }>('/api/sessions/open', json({ consumer, platform })),
   sessionClear: () => j<{ cleared: number }>('/api/sessions/clear', { method: 'POST' }),
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   tasks: () => j<TaskLog[]>('/api/tasks'),

@@ -608,6 +608,23 @@ def api_session_clear() -> dict:
     return {"cleared": sessions.pool.clear()}
 
 
+@app.post("/api/sessions/open")
+async def api_session_open(req: SessionReq) -> dict:
+    """真正在浏览器里打开该会话（新开 tab + 窗口调回桌面，不抢后台任务）。
+
+    async def：必须与 BrowserHub 同 event loop（uvicorn 主 loop），
+    sync def 另开 loop 会撞上 asyncio.Lock 的 loop 绑定。
+    """
+    entry = sessions.pool.get(req.consumer, req.platform)
+    url = (entry or {}).get("url") or ""
+    if not url:
+        raise HTTPException(status_code=404, detail="该会话没有存过 URL")
+    from tutor.hub import BrowserHub
+
+    r = await BrowserHub.instance().open_session(url)
+    return {"consumer": req.consumer, "platform": req.platform, "url": url, **r}
+
+
 @app.get("/api/scheduler/status")
 def api_scheduler_status() -> dict:
     """调度运行态：冷却中平台 + 会话规模 + 队列忙闲。"""
