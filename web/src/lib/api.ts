@@ -73,6 +73,12 @@ export interface TaskLog {
   status: string
   detail: string
   ts: number
+  /** 累积输入字符数（会话历史 + 本轮新问题） */
+  input_chars?: number
+  /** 本轮答案字符数 */
+  output_chars?: number
+  /** 本轮输出 token 估算（按实际文本估） */
+  output_tokens_est?: number
 }
 
 /** 平台级 cookie 明细（细颗粒度登录态面板） */

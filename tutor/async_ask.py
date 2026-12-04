@@ -69,7 +69,9 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     d = scheduler.route(consumer, platform, prompt,
                         enabled=_enabled_map(), weights={})
     if d.cached:
-        tasks.log_task(d.platform, prompt, "done", "缓存命中", chars=len(d.answer))
+        tasks.log_task(d.platform, prompt, "done", "缓存命中",
+                       input_chars=tasks.usage_history(consumer, d.platform) + len(prompt),
+                       output_chars=0, consumer=consumer)
         return {"answer": d.answer, "conversation_id": d.conversation_id,
                 "platform": d.platform, "cached": True}
 
@@ -106,11 +108,14 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             if result_cid:
                 sessions.pool.bind(consumer, platform, result_cid, result_url)
             sysapi.notify(platform, True)
-            tasks.log_task(platform, prompt, "done", answer, chars=len(answer))
+            # 输入侧 = 会话累积历史 + 本轮新问题（多轮会话累积，不能按新问题孤立算）
+            tasks.log_task(platform, prompt, "done", answer,
+                           input_chars=tasks.usage_history(consumer, platform) + len(prompt),
+                           output_chars=len(answer), consumer=consumer)
             return {"answer": answer, "conversation_id": result_cid,
                     "platform": platform, "cached": False}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)
-            tasks.log_task(platform, prompt, "error", str(exc), chars=0)
+            tasks.log_task(platform, prompt, "error", str(exc), consumer=consumer)
             raise

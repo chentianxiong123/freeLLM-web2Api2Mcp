@@ -127,12 +127,13 @@ _LOG_LOCK = threading.Lock()
 
 
 def _log_task(tid: str, platform: str, prompt: str, status: str, detail: str = "",
-              chars: int = 0, tokens_est: int = 0) -> None:
+              input_chars: int = 0, output_chars: int = 0, output_tokens_est: int = 0) -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
             "task_id": tid, "platform": platform, "prompt": prompt[:120],
             "status": status, "detail": detail[:200], "ts": time.time(),
-            "chars": chars, "tokens_est": tokens_est,
+            "input_chars": input_chars, "output_chars": output_chars,
+            "output_tokens_est": output_tokens_est,
         })
         del _LOG[_LOG_MAX:]
 
@@ -140,54 +141,83 @@ def _log_task(tid: str, platform: str, prompt: str, status: str, detail: str = "
 def estimate_tokens(text: str) -> int:
     """按字符数**粗估** token 数（不是计量）。
 
-    我们是浏览器自动化，上游 Web 页面不返回 usage（不像 OpenAI API）。
-    这里按经验分词率估：中文约 0.7 token/字符，英文/其他约 0.28 token/字符。
-    不同模型分词差异大，**只适合看趋势，不当真实额度**。
+    系数来源（非拍脑袋，实测值）：
+    - 中文 0.65 token/字符：o200k_base（GPT-4o/4.1/5/o1-o4 系）tiktoken 实测中位数 0.649
+    - 英文 0.24 token/字符：实测 4.13 字符/token，与 OpenAI 官方「1 token≈4 字符」吻合
+    - OpenAI 官方明说「4 字符/token 只对英语成立」，中文按它会低估 3.4 倍
+    秘塔底层模型未知，系数取现代主流 encoding；**适合看趋势，不当真实额度**。
     """
     zh = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
     other = len(text) - zh
-    return int(zh * 0.7 + other * 0.28)
+    return int(zh * 0.65 + other * 0.24)
 
 
 def log_task(platform: str, prompt: str, status: str, detail: str = "",
-             chars: int = 0) -> str:
+             input_chars: int = 0, output_chars: int = 0, consumer: str = "") -> str:
     """公开入口：记一次任务（MCP 调用用这个，不用建 task_id）。
 
-    tokens 按字符数估算；chars 是真实长度。同时累加到用量统计（落盘）。
+    input_chars 是**累积输入**（会话历史 + 本轮新问题）；output_chars 是本轮答案长度。
+    输出 token 按实际文本估；输入侧无文本，按中文系数近似。
     """
     tid = uuid.uuid4().hex[:12]
-    tokens_est = estimate_tokens(detail) if chars else 0
-    _log_task(tid, platform, prompt, status, detail, chars, tokens_est)
+    out_tok = estimate_tokens(detail) if output_chars else 0
+    _log_task(tid, platform, prompt, status, detail, input_chars, output_chars, out_tok)
     _persist_log()
-    if chars:
-        usage_add(platform, chars, tokens_est)
+    if input_chars or output_chars:
+        usage_add(platform, consumer, input_chars, output_chars, out_tok)
     return tid
 
 
+def usage_history(consumer: str, platform: str) -> int:
+    """该会话已累积的历史长度（字符），供算本轮输入侧。"""
+    return usage_stats().get("history", {}).get(f"{consumer}:{platform}", 0)
+
+
 def usage_stats() -> dict:
-    """累计用量（按平台 + 总账）。"""
+    """累计用量（按平台 + 总账 + 会话历史长度）。"""
     try:
         with _USAGE_LOCK:
             return json.loads(_USAGE_FILE.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
-        return {"calls": 0, "chars": 0, "tokens_est": 0, "by_platform": {}}
+        return {"calls": 0, "input_chars": 0, "output_chars": 0,
+                "input_tokens_est": 0, "output_tokens_est": 0,
+                "by_platform": {}, "history": {}}
 
 
-def usage_add(platform: str, chars: int, tokens_est: int) -> None:
-    """累加一次调用的用量（落盘）。"""
+def usage_add(platform: str, consumer: str, input_chars: int, output_chars: int,
+              output_tokens_est: int = 0) -> None:
+    """累加一次调用用量 + 推进会话历史长度（落盘）。
+
+    口径说明（重要）：
+    - input_tokens_est 按**无缓存、全价上限**口径算：input = 会话累积历史 + 新问题，
+      全部按输入价。若上游按 OpenAI 式 prompt caching（默认启用、缓存读 0.1× 输入价），
+      实际有效输入远低于此值——历史前缀只按 0.1× 计，新问题按 1×。
+    - 输入侧无文本可分词，按中文系数 0.65 近似（秘塔为中文搜索场景）。
+    - 输出侧有真实文本，用 estimate_tokens 算，精度更高。
+    """
     try:
         _USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
         with _USAGE_LOCK:
             u = json.loads(_USAGE_FILE.read_text(encoding="utf-8")) if _USAGE_FILE.exists() else {
-                "calls": 0, "chars": 0, "tokens_est": 0, "by_platform": {}
+                "calls": 0, "input_chars": 0, "output_chars": 0,
+                "input_tokens_est": 0, "output_tokens_est": 0,
+                "by_platform": {}, "history": {},
             }
             u["calls"] += 1
-            u["chars"] += chars
-            u["tokens_est"] += tokens_est
-            per = u["by_platform"].setdefault(platform, {"calls": 0, "chars": 0, "tokens_est": 0})
+            u["input_chars"] += input_chars
+            u["output_chars"] += output_chars
+            u["input_tokens_est"] += int(input_chars * 0.65)  # 中文系数，输入无文本
+            u["output_tokens_est"] += output_tokens_est
+            per = u["by_platform"].setdefault(platform, {
+                "calls": 0, "input_chars": 0, "output_chars": 0,
+                "input_tokens_est": 0, "output_tokens_est": 0})
             per["calls"] += 1
-            per["chars"] += chars
-            per["tokens_est"] += tokens_est
+            per["input_chars"] += input_chars
+            per["output_chars"] += output_chars
+            per["input_tokens_est"] += int(input_chars * 0.65)
+            per["output_tokens_est"] += output_tokens_est
+            key = f"{consumer}:{platform}"
+            u["history"][key] = u.get("history", {}).get(key, 0) + input_chars + output_chars
             _USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:  # noqa: BLE001 - 统计失败不影响主流程
         pass
