@@ -695,7 +695,7 @@ def api_session_bind(req: SessionBindReq) -> dict:
     if not req.cid and not req.url:
         raise ValueError("cid 或 url 至少一个")
     return sessions.pool.bind(req.consumer, req.session, req.cid, req.url,
-                             platform=req.platform, name=req.name)
+                             platform=req.platform, name=req.name, count=False)
 
 
 @app.post("/api/sessions/unbind")

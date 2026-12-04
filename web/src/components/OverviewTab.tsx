@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { LogIn, Search, SlidersHorizontal, Timer } from 'lucide-react'
-import { type Platform, type SchedulerStatus } from '@/lib/api'
+import { type Platform, type SchedulerStatus, api } from '@/lib/api'
 import PlatformDialog from '@/components/PlatformDialog'
 
 interface Props {
@@ -73,7 +73,7 @@ export default function OverviewTab({ plats, sched, onToggle, refresh }: Props) 
                     size="sm"
                     className="gap-1.5"
                     onClick={async () => {
-                      const r = await fetch(`/api/login/start?key=${p.key}`, { method: 'POST' })
+                      const r = await api.startLogin(p.key)
                       if (r.ok) alert(`已打开 ${p.name} 登录窗口，登录完关窗再点「检测」`)
                     }}
                   >
@@ -84,8 +84,7 @@ export default function OverviewTab({ plats, sched, onToggle, refresh }: Props) 
                     size="sm"
                     className="gap-1.5"
                     onClick={async () => {
-                      const r = await fetch(`/api/login/check?key=${p.key}`, { method: 'POST' })
-                      const d = await r.json()
+                      const d = await api.checkLogin(p.key)
                       alert(d.logged_in ? `${p.name} 已登录 ✅` : `${p.name} 未登录 ⬜`)
                       refresh()
                     }}

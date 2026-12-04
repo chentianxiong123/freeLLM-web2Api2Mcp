@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Trash2, Plus, Link2 } from 'lucide-react'
+import { Trash2, Plus, Link2, MessagesSquare } from 'lucide-react'
 import { api, type Platform, type Session } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -78,7 +78,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle className="flex items-center gap-2">
-            <MessagesSquareIcon /> 会话池（强绑定 + 持久化）
+            <MessagesSquare className="h-4 w-4" /> 会话池（强绑定 + 持久化）
           </CardTitle>
           <Button
             variant="outline"
@@ -160,13 +160,5 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
         </CardContent>
       </Card>
     </div>
-  )
-}
-
-function MessagesSquareIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-    </svg>
   )
 }

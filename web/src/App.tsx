@@ -148,6 +148,20 @@ function TasksPanel({ tasks, usage, plats, refresh }: {
   const newInput = Math.max(0, (usage?.tokens_in ?? 0) - (usage?.cached_tokens ?? 0))
   const hitRate = usage?.cache_hit_rate ?? 0
   const msgs = usage?.message_count ?? 0
+  // 明细：最新在前 + 平台/状态过滤 + 分页
+  const [fp, setFp] = useState('')
+  const [fs, setFs] = useState('')
+  const [page, setPage] = useState(1)
+  const PAGE = 50
+  const desc = [...tasks].reverse()
+  const filtered = desc.filter(
+    (t) => (!fp || t.platform === fp) && (!fs || t.status === fs),
+  )
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
+  const cur = Math.min(page, pages)
+  const rows = filtered.slice((cur - 1) * PAGE, cur * PAGE)
+  const platforms = [...new Set(tasks.map((t) => t.platform))]
+  const statuses = [...new Set(tasks.map((t) => t.status))]
   return (
     <div className="space-y-4">
       <TestAsk plats={plats} />
@@ -199,17 +213,39 @@ function TasksPanel({ tasks, usage, plats, refresh }: {
           <CardTitle className="flex items-center gap-2">
             <ScrollText className="h-4 w-4" /> 每轮明细
           </CardTitle>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={async () => {
-              if (!window.confirm('确定清空全部任务日志？此操作不可恢复')) return
-              await api.tasksClear()
-              refresh()
-            }}
-          >
-            清空
-          </Button>
+          <div className="flex items-center gap-2">
+            <select
+              className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
+              value={fp}
+              onChange={(e) => { setFp(e.target.value); setPage(1) }}
+            >
+              <option value="">全部平台</option>
+              {platforms.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+            <select
+              className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
+              value={fs}
+              onChange={(e) => { setFs(e.target.value); setPage(1) }}
+            >
+              <option value="">全部状态</option>
+              {statuses.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                if (!window.confirm('确定清空全部任务日志？此操作不可恢复')) return
+                await api.tasksClear()
+                refresh()
+              }}
+            >
+              清空
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           <Table>
@@ -226,14 +262,14 @@ function TasksPanel({ tasks, usage, plats, refresh }: {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tasks.length === 0 && (
+              {filtered.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     暂无任务
                   </TableCell>
                 </TableRow>
               )}
-              {tasks.map((t) => {
+              {rows.map((t) => {
                 const hit = Math.min(1, (t.cached_tokens ?? 0) / Math.max(1, t.tokens_in ?? 1))
                 return (
                   <TableRow key={t.task_id}>
@@ -269,6 +305,13 @@ function TasksPanel({ tasks, usage, plats, refresh }: {
               })}
             </TableBody>
           </Table>
+          {pages > 1 && (
+            <div className="mt-3 flex items-center justify-end gap-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">{cur} / {pages} 页 · {filtered.length} 条</span>
+              <Button variant="outline" size="sm" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>上一页</Button>
+              <Button variant="outline" size="sm" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>下一页</Button>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

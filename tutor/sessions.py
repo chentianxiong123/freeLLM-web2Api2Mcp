@@ -76,7 +76,7 @@ class SessionPool:
     # ---- 写 ----
     def bind(
         self, consumer: str, session: str, cid: str, url: str = "",
-        platform: str = "", name: str = "",
+        platform: str = "", name: str = "", *, count: bool = True,
     ) -> dict:
         with self._lock:
             k = _key(consumer, session)
@@ -89,7 +89,7 @@ class SessionPool:
                 "url": url,
                 "created_at": prev.get("created_at") or time.time(),
                 "last_used": time.time(),
-                "calls": prev.get("calls", 0) + 1,  # 每次成功调用+1
+                "calls": prev.get("calls", 0) + (1 if count else 0),  # 仅真实调用计数
                 "name": name or prev.get("name", ""),
             }
             self._save()
