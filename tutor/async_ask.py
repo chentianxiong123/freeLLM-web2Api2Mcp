@@ -69,9 +69,9 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     d = scheduler.route(consumer, platform, prompt,
                         enabled=_enabled_map(), weights={})
     if d.cached:
-        tasks.log_task(d.platform, prompt, "done", "缓存命中",
-                       input_chars=tasks.usage_history(consumer, d.platform) + len(prompt),
-                       output_chars=0, consumer=consumer)
+        # 缓存命中没访问上游 → 零消耗。不传 chars：
+        # 既不重复计输入/输出，usage.history 也不增长（上游会话确实没变长）。
+        tasks.log_task(d.platform, prompt, "done", "缓存命中", consumer=consumer)
         return {"answer": d.answer, "conversation_id": d.conversation_id,
                 "platform": d.platform, "cached": True}
 
