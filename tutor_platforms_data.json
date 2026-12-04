@@ -148,7 +148,7 @@
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
   "send_enter": true,
-  "message_list_selector": "[class*=\"answer-content-wrap\"]",
+  "message_list_selector": "[class*=\"chat-list__message-row\" i]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
    "[class*=\"recommend\" i]"
@@ -158,7 +158,7 @@
   "answer_max_len": 4000,
   "supports_image": true,
   "genimage_prefix": "生成图片：",
-  "fallback_stable_rounds": 3,
+  "fallback_stable_rounds": 4,
   "image_referer": "https://chatglm.cn/main/alltoolsdetail",
   "image_id_pattern": "/rc_gen_image/([^?~]+)",
   "image_strip_pattern": "~tplv-",
@@ -169,7 +169,8 @@
   "logged_in_selector": "[class*=\"sidebar-avatar\"]",
   "logged_out_selector": "",
   "answer_selector": "",
-  "extra": {}
+  "extra": {},
+  "last_message_only": true
  },
  "yuanbao": {
   "name": "腾讯元宝",
