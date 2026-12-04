@@ -26,17 +26,25 @@ export default function App() {
   const [tasks, setTasks] = useState<TaskLog[]>([])
   const [tab, setTab] = useState<Tab>(tabFromUrl)
 
-  // tab → URL（pushState，无刷新）
+  // tab → URL（pushState，无刷新）：四个页面都用显式路径 /{tab}
+  // 去重：Radix TabsTrigger 一次物理点击会在 onPointerDown + onClick 各触发一次，
+  // 不去重会每次 push 两个 history entry（后退就得点两下）。
   const onTabChange = (v: string) => {
     setTab(v as Tab)
-    window.history.pushState(null, '', v === 'overview' ? '/' : `/${v}`)
+    const path = `/${v}`
+    if (window.location.pathname !== path) {
+      window.history.pushState(null, '', path)
+    }
   }
 
-  // URL → tab（前进/后退）
+  // URL → tab（前进/后退）；/ 统一归位到 /overview
   useEffect(() => {
+    if (window.location.pathname === "/") {
+      window.history.replaceState(null, "/", "/overview")
+    }
     const onPop = () => setTab(tabFromUrl())
-    window.addEventListener('popstate', onPop)
-    return () => window.removeEventListener('popstate', onPop)
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
   }, [])
 
   const refresh = useCallback(async () => {
