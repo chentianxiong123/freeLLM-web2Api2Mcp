@@ -12,9 +12,8 @@ import asyncio
 import random
 import time
 
-from tutor import sessions
+from tutor import sessions, sysapi
 from tutor.async_driver import AsyncWebDriver
-from tutor.browser import notify_done
 from tutor.config import get_interval, get_provider, load_providers
 from tutor.hub import BrowserHub
 from tutor.scheduler import scheduler
@@ -104,10 +103,10 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             scheduler.commit(consumer, platform, prompt, result_cid, answer)
             if result_cid:
                 sessions.pool.bind(consumer, platform, result_cid, result_url)
-            notify_done(platform, True)
+            sysapi.notify(platform, True)
             return {"answer": answer, "conversation_id": result_cid,
                     "platform": platform, "cached": False}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
-            notify_done(platform, False)
+            sysapi.notify(platform, False)
             raise

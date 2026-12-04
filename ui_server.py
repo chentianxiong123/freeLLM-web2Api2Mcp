@@ -52,7 +52,7 @@ app = FastAPI(title="Web2MCP 控制台")
 # 避免多开端口（8787/8788/8789 会撞），MCP 与 UI 共享同一进程/hub/会话
 from contextlib import asynccontextmanager  # noqa: E402
 
-from tutor.browser import notify_done  # noqa: E402
+from tutor.sysapi import notify as sysapi_notify  # noqa: E402
 from tutor.mcp import mcp as mcp_server  # noqa: E402
 
 _mcp_app = mcp_server.streamable_http_app(
@@ -91,7 +91,7 @@ async def _startup_login_check() -> None:
                 status = "✅ 已登录" if ok else "❌ 未登录"
                 print(f"[启动巡检] {k}: {status}", flush=True)
                 if not ok:
-                    notify_done(k, False)
+                    sysapi_notify(k, False)
                 s = _state()
                 s["login"][k] = ok
                 _save(s)

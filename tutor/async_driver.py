@@ -13,7 +13,7 @@ import time
 from playwright.async_api import Locator, Page
 
 from tutor.config import Provider
-from tutor.browser import notify_captcha
+from tutor import sysapi
 from tutor.driver import (
     CAPTCHA_SELECTORS,
     CAPTCHA_WAIT,
@@ -222,7 +222,7 @@ class AsyncWebDriver:
             if self.headless:
                 raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
             # 弹系统通知叫人处理（不弹通知用户不知道在卡验证码）
-            notify_captcha(self.p.key)
+            sysapi.handle_captcha(self.p.key)
             await asyncio.sleep(CAPTCHA_WAIT)
 
     def _extract_answer(self, text: str, prompt: str) -> str:
