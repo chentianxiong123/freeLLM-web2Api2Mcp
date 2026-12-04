@@ -127,13 +127,15 @@ _LOG_LOCK = threading.Lock()
 
 
 def _log_task(tid: str, platform: str, prompt: str, status: str, detail: str = "",
-              input_chars: int = 0, output_chars: int = 0, output_tokens_est: int = 0) -> None:
+              input_chars: int = 0, output_chars: int = 0, output_tokens_est: int = 0,
+              consumer: str = "") -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
             "task_id": tid, "platform": platform, "prompt": prompt[:120],
             "status": status, "detail": detail[:200], "ts": time.time(),
             "input_chars": input_chars, "output_chars": output_chars,
             "output_tokens_est": output_tokens_est,
+            "consumer": consumer,  # 下游身份（token/名字），用于区分是谁在调
         })
         del _LOG[_LOG_MAX:]
 
@@ -161,7 +163,8 @@ def log_task(platform: str, prompt: str, status: str, detail: str = "",
     """
     tid = uuid.uuid4().hex[:12]
     out_tok = estimate_tokens(detail) if output_chars else 0
-    _log_task(tid, platform, prompt, status, detail, input_chars, output_chars, out_tok)
+    _log_task(tid, platform, prompt, status, detail, input_chars, output_chars, out_tok,
+              consumer)
     _persist_log()
     if input_chars or output_chars:
         usage_add(platform, consumer, input_chars, output_chars, out_tok)

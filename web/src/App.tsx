@@ -172,6 +172,7 @@ function TasksPanel({ tasks, usage, refresh }: {
           <TableHeader>
             <TableRow>
               <TableHead>时间</TableHead>
+              <TableHead>下游</TableHead>
               <TableHead>平台</TableHead>
               <TableHead>提示词</TableHead>
               <TableHead>状态</TableHead>
@@ -182,7 +183,7 @@ function TasksPanel({ tasks, usage, refresh }: {
           <TableBody>
             {tasks.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                   暂无任务
                 </TableCell>
               </TableRow>
@@ -192,6 +193,7 @@ function TasksPanel({ tasks, usage, refresh }: {
                 <TableCell className="text-muted-foreground">
                   {new Date(t.ts * 1000).toLocaleTimeString()}
                 </TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">{t.consumer || '—'}</TableCell>
                 <TableCell>{t.platform}</TableCell>
                 <TableCell className="max-w-[280px] truncate">{t.prompt}</TableCell>
                 <TableCell>

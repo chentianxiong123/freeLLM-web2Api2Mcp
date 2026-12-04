@@ -581,6 +581,17 @@ class SessionReq(BaseModel):
     platform: str
 
 
+# 后台打开任务引用集：create_task 返回的 task 若不被强引用，可能被 GC 提前回收
+_OPEN_TASKS: set = set()
+
+
+def _spawn_open(url: str, platform: str) -> None:
+    """后台跑打开任务（不阻塞请求）；保留 task 引用防 GC。"""
+    t = asyncio.get_running_loop().create_task(_open_session_bg(url, platform))
+    _OPEN_TASKS.add(t)
+    t.add_done_callback(lambda _t: _OPEN_TASKS.discard(_t))
+
+
 @app.get("/api/sessions")
 def api_sessions() -> list[dict]:
     """会话池列表（管理面板）。"""
@@ -610,19 +621,29 @@ def api_session_clear() -> dict:
 
 @app.post("/api/sessions/open")
 async def api_session_open(req: SessionReq) -> dict:
-    """真正在浏览器里打开该会话（新开 tab + 窗口调回桌面，不抢后台任务）。
+    """在浏览器里真正打开该会话。
 
-    async def：必须与 BrowserHub 同 event loop（uvicorn 主 loop），
-    sync def 另开 loop 会撞上 asyncio.Lock 的 loop 绑定。
+    **试探性操作，不阻塞请求**：和探测登录一样，立即返回 202，
+    导航在后台 task 里跑（goto 最长 45s 不能挂住 API，也不能破坏主线程）。
+    async def：必须与 BrowserHub 同 event loop（sync def 会另开 loop，撞 asyncio.Lock 的 loop 绑定）。
     """
     entry = sessions.pool.get(req.consumer, req.platform)
     url = (entry or {}).get("url") or ""
     if not url:
         raise HTTPException(status_code=404, detail="该会话没有存过 URL")
-    from tutor.hub import BrowserHub
 
-    r = await BrowserHub.instance().open_session(url)
-    return {"consumer": req.consumer, "platform": req.platform, "url": url, **r}
+    _spawn_open(url, req.platform)
+    return {"accepted": True, "url": url}
+
+
+async def _open_session_bg(url: str, platform: str) -> None:
+    """后台真正执行打开（失败只通知，不影响主流程）。"""
+    try:
+        from tutor.hub import BrowserHub
+
+        await BrowserHub.instance().open_session(url)
+    except Exception:  # noqa: BLE001 - 试探性操作，失败不阻断
+        sysapi.notify(platform, False)
 
 
 @app.get("/api/scheduler/status")

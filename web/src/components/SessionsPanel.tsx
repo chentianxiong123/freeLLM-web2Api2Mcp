@@ -128,11 +128,11 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
                       <Button
                         variant="outline"
                         size="sm"
-                        title="在浏览器里真正打开该会话（新开 tab，后台任务不受影响）"
+                        title="后台在浏览器里打开该会话（新开 tab，不阻塞、不影响后台任务）"
                         onClick={async () => {
                           try {
-                            const r = await api.sessionOpen(s.consumer, s.platform)
-                            alert(`已在浏览器打开会话\n${r.url}`)
+                            await api.sessionOpen(s.consumer, s.platform)
+                            alert('已提交，浏览器正在后台打开该会话')
                           } catch (e) {
                             alert('打开失败：' + (e as Error).message)
                           }

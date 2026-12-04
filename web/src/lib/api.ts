@@ -79,6 +79,8 @@ export interface TaskLog {
   output_chars?: number
   /** 本轮输出 token 估算（按实际文本估） */
   output_tokens_est?: number
+  /** 下游身份（token/名字），区分是谁在调 */
+  consumer?: string
 }
 
 /** 累计用量（只统计 token 数，不计价） */
@@ -137,9 +139,9 @@ export const api = {
     j<Session>('/api/sessions/bind', json(s)),
   sessionUnbind: (consumer: string, platform: string) =>
     j<{ ok: boolean }>('/api/sessions/unbind', json({ consumer, platform })),
-  /** 在浏览器里真正打开该会话（新开 tab + 窗口调回桌面） */
+  /** 在浏览器里后台打开该会话（立即返回，不阻塞） */
   sessionOpen: (consumer: string, platform: string) =>
-    j<{ url: string; opened: boolean }>('/api/sessions/open', json({ consumer, platform })),
+    j<{ accepted: boolean; url: string }>('/api/sessions/open', json({ consumer, platform })),
   sessionClear: () => j<{ cleared: number }>('/api/sessions/clear', { method: 'POST' }),
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   tasks: () => j<TaskLog[]>('/api/tasks'),
