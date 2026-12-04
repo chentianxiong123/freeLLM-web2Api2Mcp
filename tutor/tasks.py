@@ -188,12 +188,10 @@ def usage_add(platform: str, consumer: str, input_chars: int, output_chars: int,
               output_tokens_est: int = 0) -> None:
     """累加一次调用用量 + 推进会话历史长度（落盘）。
 
-    口径说明（重要）：
-    - input_tokens_est 按**无缓存、全价上限**口径算：input = 会话累积历史 + 新问题，
-      全部按输入价。若上游按 OpenAI 式 prompt caching（默认启用、缓存读 0.1× 输入价），
-      实际有效输入远低于此值——历史前缀只按 0.1× 计，新问题按 1×。
-    - 输入侧无文本可分词，按中文系数 0.65 近似（秘塔为中文搜索场景）。
-    - 输出侧有真实文本，用 estimate_tokens 算，精度更高。
+    只统计 token 数，不算价钱。
+    - input_tokens_est = 会话累积历史 + 本轮新问题（多轮递增，不按单轮孤立算）
+    - output_tokens_est = 本轮答案按实际文本估
+    - 系数：中文 0.65 / 英文 0.24（实测值，见 estimate_tokens）
     """
     try:
         _USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)

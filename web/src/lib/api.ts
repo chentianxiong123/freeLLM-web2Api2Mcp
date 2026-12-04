@@ -81,6 +81,16 @@ export interface TaskLog {
   output_tokens_est?: number
 }
 
+/** 累计用量（只统计 token 数，不计价） */
+export interface UsageStats {
+  calls: number
+  input_chars: number
+  output_chars: number
+  input_tokens_est: number
+  output_tokens_est: number
+  by_platform: Record<string, { calls: number; input_chars: number; output_chars: number; input_tokens_est: number; output_tokens_est: number }>
+}
+
 /** 平台级 cookie 明细（细颗粒度登录态面板） */
 export interface PlatformCookieInfo {
   platform: string
@@ -130,6 +140,7 @@ export const api = {
   sessionClear: () => j<{ cleared: number }>('/api/sessions/clear', { method: 'POST' }),
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   tasks: () => j<TaskLog[]>('/api/tasks'),
+  usage: () => j<UsageStats>('/api/usage'),
   tasksClear: () => j<{ cleared: number }>('/api/tasks/clear', { method: 'POST' }),
   // 细颗粒度：per-platform 登录态
   statePlatforms: () => j<{ ok: boolean; platforms: PlatformCookieInfo[] }>('/api/state/platforms'),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Bot, MessagesSquare, ScrollText, Settings } from 'lucide-react'
-import { api, type Platform, type Session, type SchedulerStatus, type TaskLog } from '@/lib/api'
+import { api, type Platform, type Session, type SchedulerStatus, type TaskLog, type UsageStats } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ export default function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [sched, setSched] = useState<SchedulerStatus | null>(null)
   const [tasks, setTasks] = useState<TaskLog[]>([])
+  const [usage, setUsage] = useState<UsageStats | null>(null)
   const [tab, setTab] = useState<Tab>(tabFromUrl)
 
   // tab → URL（pushState，无刷新）：四个页面都用显式路径 /{tab}
@@ -49,16 +50,18 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [p, s, sc, t] = await Promise.all([
+      const [p, s, sc, t, u] = await Promise.all([
         api.platforms(),
         api.sessions(),
         api.schedulerStatus(),
         api.tasks(),
+        api.usage(),
       ])
       setPlats(p)
       setSessions(s)
       setSched(sc)
       setTasks(t)
+      setUsage(u)
     } catch (e) {
       console.error('加载失败', e)
     }
@@ -121,7 +124,7 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="tasks">
-            <TasksPanel tasks={tasks} refresh={refresh} />
+            <TasksPanel tasks={tasks} usage={usage} refresh={refresh} />
           </TabsContent>
 
           <TabsContent value="settings">
@@ -133,7 +136,12 @@ export default function App() {
   )
 }
 
-function TasksPanel({ tasks, refresh }: { tasks: TaskLog[]; refresh: () => void }) {
+function TasksPanel({ tasks, usage, refresh }: {
+  tasks: TaskLog[]
+  usage: UsageStats | null
+  refresh: () => void
+}) {
+  const n = (v: number | undefined) => (v ?? 0).toLocaleString()
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -152,6 +160,14 @@ function TasksPanel({ tasks, refresh }: { tasks: TaskLog[]; refresh: () => void 
         </Button>
       </CardHeader>
       <CardContent>
+        {usage && (
+          <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-xs">
+            <span className="font-medium">累计 token</span>
+            <span>输入 <b>{n(usage.input_tokens_est)}</b></span>
+            <span>输出 <b>{n(usage.output_tokens_est)}</b></span>
+            <span className="text-muted-foreground">{usage.calls} 次调用 · 输入字符 {n(usage.input_chars)} · 输出字符 {n(usage.output_chars)}</span>
+          </div>
+        )}
         <Table>
           <TableHeader>
             <TableRow>
@@ -159,13 +175,14 @@ function TasksPanel({ tasks, refresh }: { tasks: TaskLog[]; refresh: () => void 
               <TableHead>平台</TableHead>
               <TableHead>提示词</TableHead>
               <TableHead>状态</TableHead>
+              <TableHead>token</TableHead>
               <TableHead>详情</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {tasks.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
                   暂无任务
                 </TableCell>
               </TableRow>
@@ -186,6 +203,7 @@ function TasksPanel({ tasks, refresh }: { tasks: TaskLog[]; refresh: () => void 
                     {t.status}
                   </Badge>
                 </TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">~{n(t.output_tokens_est)}</TableCell>
                 <TableCell className="max-w-[240px] truncate text-muted-foreground">{t.detail}</TableCell>
               </TableRow>
             ))}
