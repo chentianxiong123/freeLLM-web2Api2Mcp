@@ -58,6 +58,10 @@ export interface Session {
   url: string
   name: string
   last_used: number
+  /** 这个会话被成功调用的次数（每次成功 bind +1） */
+  calls?: number
+  /** 首次绑定时间（判断会话年龄，过老可能已失效） */
+  created_at?: number
 }
 
 export interface SchedulerStatus {

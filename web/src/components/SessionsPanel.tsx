@@ -4,7 +4,6 @@ import { api, type Platform, type Session } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 interface Props {
@@ -14,9 +13,8 @@ interface Props {
 }
 
 export default function SessionsPanel({ sessions, plats, refresh }: Props) {
-  const [consumer, setConsumer] = useState('default')
+  const [consumer, setConsumer] = useState('')
   const [platform, setPlatform] = useState('')
-  const [name, setName] = useState('')
   const [url, setUrl] = useState('')
 
   const bind = async () => {
@@ -24,7 +22,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
       alert('先选平台')
       return
     }
-    await api.sessionBind({ consumer, platform, url, name })
+    await api.sessionBind({ consumer, platform, url })
     refresh()
   }
 
@@ -39,8 +37,8 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
         <CardContent>
           <div className="flex flex-wrap items-center gap-2">
             <Input
-              className="w-[120px]"
-              placeholder="consumer"
+              className="w-[200px]"
+              placeholder="token（握手拿的，如 cursor-1-xxxx）"
               value={consumer}
               onChange={(e) => setConsumer(e.target.value)}
             />
@@ -56,12 +54,6 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
                 </option>
               ))}
             </select>
-            <Input
-              className="w-[120px]"
-              placeholder="名称(可选)"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
             <Input
               className="min-w-[240px] flex-1"
               placeholder="会话 URL（续接直跳）"
@@ -96,9 +88,9 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>名称</TableHead>
-                <TableHead>consumer</TableHead>
+                <TableHead>token</TableHead>
                 <TableHead>平台</TableHead>
+                <TableHead>调用</TableHead>
                 <TableHead>会话 URL</TableHead>
                 <TableHead>最近使用</TableHead>
                 <TableHead>操作</TableHead>
@@ -114,11 +106,9 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
               )}
               {sessions.map((s) => (
                 <TableRow key={s.key}>
-                  <TableCell>
-                    <Badge variant="outline">{s.name || '—'}</Badge>
-                  </TableCell>
-                  <TableCell>{s.consumer}</TableCell>
+                  <TableCell className="whitespace-nowrap">{s.consumer}</TableCell>
                   <TableCell>{s.platform}</TableCell>
+                  <TableCell className="whitespace-nowrap">{s.calls ?? 0}</TableCell>
                   <TableCell className="max-w-[300px] truncate text-muted-foreground">{s.url}</TableCell>
                   <TableCell className="text-muted-foreground">
                     {new Date(s.last_used * 1000).toLocaleString()}

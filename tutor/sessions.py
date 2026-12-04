@@ -68,13 +68,16 @@ class SessionPool:
     ) -> dict:
         with self._lock:
             k = _key(consumer, platform)
+            prev = self._m.get(k, {})
             self._m[k] = {
                 "consumer": consumer,
                 "platform": platform,
                 "cid": cid,
                 "url": url,
+                "created_at": prev.get("created_at") or time.time(),
                 "last_used": time.time(),
-                "name": name or self._m.get(k, {}).get("name", ""),
+                "calls": prev.get("calls", 0) + 1,  # 每次成功调用+1
+                "name": name or prev.get("name", ""),
             }
             self._save()
             return dict(self._m[k], key=k)
