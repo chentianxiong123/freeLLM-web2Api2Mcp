@@ -179,10 +179,14 @@ class AsyncWebDriver:
     # -- 完成判定 ------------------------------------------------------
 
     async def _generating(self) -> bool:
+        """生成中：生成元素存在且可见（完成即移除/隐藏，不存在不算）。"""
         if not self.p.generating_selector:
             return False
         try:
-            return await self.page.locator(self.p.generating_selector).count() > 0
+            loc = self.page.locator(self.p.generating_selector).first
+            if await loc.count() == 0:
+                return False
+            return await loc.is_visible()
         except Exception:  # noqa: BLE001
             return False
 
@@ -209,9 +213,11 @@ class AsyncWebDriver:
         return text
 
     async def _detect_captcha(self) -> bool:
+        """安全验证：出现且可见才算（常驻隐藏元素不误判）。"""
         for sel in CAPTCHA_SELECTORS:
             try:
-                if await self.page.locator(sel).count() > 0:
+                loc = self.page.locator(sel).first
+                if await loc.count() > 0 and await loc.is_visible():
                     return True
             except Exception:  # noqa: BLE001
                 continue
