@@ -31,7 +31,10 @@
   "logged_in_selector": "img[src*=\"avatar\" i]",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "extra": {}
+  "extra": {},
+  "capability": [
+   "chat"
+  ]
  },
  "deepseek": {
   "name": "DeepSeek",
@@ -65,7 +68,10 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "extra": {}
+  "extra": {},
+  "capability": [
+   "chat"
+  ]
  },
  "kimi": {
   "name": "Kimi",
@@ -100,7 +106,11 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "extra": {}
+  "extra": {},
+  "capability": [
+   "chat",
+   "search"
+  ]
  },
  "qwen": {
   "name": "通义千问",
@@ -135,7 +145,10 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "extra": {}
+  "extra": {},
+  "capability": [
+   "chat"
+  ]
  },
  "zhipu": {
   "name": "智谱清言",
@@ -170,7 +183,11 @@
   "logged_out_selector": "",
   "answer_selector": "",
   "extra": {},
-  "last_message_only": true
+  "last_message_only": true,
+  "capability": [
+   "chat",
+   "search"
+  ]
  },
  "yuanbao": {
   "name": "腾讯元宝",
@@ -204,7 +221,10 @@
   "logged_in_selector": "[class*=\"yb-common-nav__ft__avatar\"]",
   "logged_out_selector": "",
   "answer_selector": "",
-  "extra": {}
+  "extra": {},
+  "capability": [
+   "chat"
+  ]
  },
  "metaso": {
   "name": "秘塔AI搜索",
@@ -237,6 +257,32 @@
   "extra": {
    "arch": "search"
   },
-  "last_message_only": true
+  "last_message_only": true,
+  "capability": [
+   "search"
+  ],
+  "models": {
+   "list": [
+    "简洁",
+    "深入",
+    "深度研究"
+   ],
+   "default": "深入",
+   "selector": "[class*='meta-model-tab' i] button:has-text('{model}')",
+   "meta": {
+    "简洁": {
+     "desc": "快速，日常搜索用",
+     "speed": "fast"
+    },
+    "深入": {
+     "desc": "平衡，默认模式",
+     "speed": "medium"
+    },
+    "深度研究": {
+     "desc": "非常慢（能出结果，但生成图片、耗时极长），仅深度分析时用，不建议日常",
+     "speed": "slow"
+    }
+   }
+  }
  }
 }

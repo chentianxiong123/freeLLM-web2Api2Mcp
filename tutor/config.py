@@ -53,6 +53,7 @@ class Provider:
     logged_in_selector: str = ""
     logged_out_selector: str = ""
     answer_selector: str = ""
+    models: dict = field(default_factory=dict)  # 模型/模式列表+切换（如秘塔 简洁/深入/深度研究）
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -96,6 +97,11 @@ DEFAULT_SETTINGS = {
     "min_interval": 5.0,     # 提问最小间隔（秒，风控：串行+随机延迟）
     "max_interval": 15.0,    # 提问最大间隔（秒，随机上限）
 }
+# 心智模式默认绑定（下游暴露：search 搜索 / research 研究；用户后台可改，可都绑同一上游模式）
+DEFAULT_MINDS = {
+    "search":   {"platform": "metaso", "model": "简洁",   "timeout": 90},
+    "research": {"platform": "metaso", "model": "深度研究", "timeout": 300},
+}
 ALLOWED_BROWSERS = ("chrome", "msedge", "chromium")
 ALLOWED_MODES = ("persistent", "cdp")
 
@@ -109,6 +115,24 @@ def _settings() -> dict:
 
 def _save_settings(s: dict) -> None:
     SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def get_minds() -> dict:
+    """心智→(平台, 模型, 超时) 绑定。默认 search→metaso简洁, research→metaso深度研究。
+    用户后台可改（如 search/research 都绑简洁）。"""
+    s = _settings().get("minds") or {}
+    out = {}
+    for kind, default in DEFAULT_MINDS.items():
+        out[kind] = {**default, **(s.get(kind) or {})}
+    return out
+
+
+def set_mind(kind: str, platform: str, model: str, timeout: float) -> None:
+    """设置心智绑定（kind=search/research）。"""
+    s = _settings()
+    s.setdefault("minds", {})
+    s["minds"][kind] = {"platform": platform, "model": model, "timeout": float(timeout)}
+    _save_settings(s)
 
 
 def get_browser() -> str:

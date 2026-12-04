@@ -14,7 +14,7 @@ import json
 from mcp.server.mcpserver import Context, MCPServer
 
 from tutor.async_ask import ask_llm_async
-from tutor.config import load_providers
+from tutor.config import get_minds, load_providers
 
 mcp = MCPServer("web2mcp")
 
@@ -47,6 +47,7 @@ async def ask_web_llm(
     prompt: str,
     ctx: Context,
     conversation_id: str = "",
+    model: str = "",
 ) -> str:
     """向网页版大模型提问，返回回答文本。
 
@@ -57,6 +58,7 @@ async def ask_web_llm(
         platform: 平台 key（doubao/deepseek/kimi/qwen/zhipu/yuanbao/metaso），或 "auto" 自动挑可用。
         prompt: 提问内容（可让模型自行联网搜索）。
         conversation_id: 续聊会话 id（可空=由身份自动续接）。
+        model: 平台模型/模式（如秘塔 简洁/深入/深度研究），可空=平台默认。
 
     Returns:
         模型回答文本。
@@ -64,7 +66,35 @@ async def ask_web_llm(
     consumer = _consumer(ctx)
     if platform == "auto":
         raise ValueError("auto 暂不支持，请显式指定平台")
-    r = await ask_llm_async(platform, prompt, consumer=consumer)
+    r = await ask_llm_async(platform, prompt, consumer=consumer, model=model)
+    return r["answer"]
+
+
+@mcp.tool()
+async def web_search(query: str, ctx: Context) -> str:
+    """搜索：获取事实/资料（下游心智=搜索）。
+
+    自动绑定用户后台配置的上游模式（默认秘塔「简洁」，快）。
+    """
+    m = get_minds()["search"]
+    r = await ask_llm_async(
+        m["platform"], query, consumer=_consumer(ctx),
+        model=m["model"], timeout=m["timeout"],
+    )
+    return r["answer"]
+
+
+@mcp.tool()
+async def web_research(topic: str, ctx: Context) -> str:
+    """研究：深度分析/报告（下游心智=研究）。
+
+    自动绑定用户后台配置的上游模式（默认秘塔「深度研究」，慢但出完整报告）。
+    """
+    m = get_minds()["research"]
+    r = await ask_llm_async(
+        m["platform"], topic, consumer=_consumer(ctx),
+        model=m["model"], timeout=m["timeout"],
+    )
     return r["answer"]
 
 

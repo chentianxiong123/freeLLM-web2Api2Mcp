@@ -54,10 +54,12 @@ def _enabled_map() -> dict[str, bool]:
             for k in load_providers()}
 
 
-async def ask_llm_async(platform: str, prompt: str, consumer: str = "") -> dict:
+async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", timeout: float = 90.0) -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
     consumer 为下游身份（token 派生），绑定持久会话。
+    model 为平台模型/模式（如秘塔 简洁/深入/深度研究），可空=平台默认。
+    timeout 为等待答案秒数（心智级：search 短 / research 长）。
     返回 {"answer", "conversation_id", "platform", "cached"}。
     """
     if not prompt.strip():
@@ -92,8 +94,9 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "") -> dict:
                 await _open_ready_async(page, provider)
                 await drv.new_chat()
 
+            await drv.set_model(model)
             await drv.send(prompt)
-            answer = await drv.wait_answer(prompt, timeout=90.0)
+            answer = await drv.wait_answer(prompt, timeout=timeout)
             result_cid = cid or await drv.current_cid()
             result_url = page.url
 
