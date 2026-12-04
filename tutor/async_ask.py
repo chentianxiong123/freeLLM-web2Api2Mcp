@@ -13,6 +13,7 @@ import random
 import time
 
 from tutor import sessions, sysapi
+from tutor import tasks
 from tutor.async_driver import AsyncWebDriver
 from tutor.config import get_interval, get_provider, load_providers
 from tutor.hub import BrowserHub
@@ -68,6 +69,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     d = scheduler.route(consumer, platform, prompt,
                         enabled=_enabled_map(), weights={})
     if d.cached:
+        tasks.log_task(d.platform, prompt, "done", "缓存命中", chars=len(d.answer))
         return {"answer": d.answer, "conversation_id": d.conversation_id,
                 "platform": d.platform, "cached": True}
 
@@ -104,9 +106,11 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             if result_cid:
                 sessions.pool.bind(consumer, platform, result_cid, result_url)
             sysapi.notify(platform, True)
+            tasks.log_task(platform, prompt, "done", answer, chars=len(answer))
             return {"answer": answer, "conversation_id": result_cid,
                     "platform": platform, "cached": False}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)
+            tasks.log_task(platform, prompt, "error", str(exc), chars=0)
             raise

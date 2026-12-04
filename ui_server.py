@@ -633,6 +633,12 @@ def api_tasks_clear() -> dict:
     return {"cleared": tasks.task_log_clear()}
 
 
+@app.get("/api/usage")
+def api_usage() -> dict:
+    """累计用量：调用数 / 字符数 / token 估算（按平台 + 总账）。"""
+    return tasks.usage_stats()
+
+
 # ---------------------------------------------------------------------------
 # SPA fallback（前端 URL 路由：/sessions 等深链返回 index.html，由前端路由接管）
 # ---------------------------------------------------------------------------
