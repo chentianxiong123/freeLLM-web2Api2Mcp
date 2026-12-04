@@ -53,6 +53,15 @@ Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「心智」调�
 - 超时按心智配置（搜索短 / 研究长），研究类可能 >2 分钟。
 """
 
+# 缺 token 时的返回文案：token 改成可选参数（不触发 schema 校验），
+# 由这里返回**明确引导**，让模型知道要先握手而不是瞎编一个。
+NEED_TOKEN = (
+    "错误：缺少 token。\n\n"
+    "token **只能从 web2mcp_handshake() 获取，不要自己编造**"
+    "（编造的 token 每次都是新会话，不会续接）。\n"
+    "请先调用 `web2mcp_handshake()` 拿到专属 token，再带上 token 重新调用本工具。"
+)
+
 mcp = MCPServer(
     "web2mcp",
     description=_SERVER_DESCRIPTION,
@@ -94,8 +103,8 @@ def web2mcp_handshake(ctx: Context) -> str:
 async def ask_web_llm(
     platform: str,
     prompt: str,
-    token: str,
     ctx: Context,
+    token: str = "",
     conversation_id: str = "",
     model: str = "",
 ) -> str:
@@ -104,7 +113,7 @@ async def ask_web_llm(
     Args:
         platform: 平台 key（doubao/deepseek/kimi/qwen/zhipu/yuanbao/metaso）。
         prompt: 提问内容。
-        token: **必填**。先调 web2mcp_handshake() 拿到的专属 token；同一对话窗口一直用同一个。
+        token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
         conversation_id: 续聊会话 id（可空=由 token 自动续接）。
         model: 平台模型/模式（如秘塔 简洁/深入/深度研究），可空=平台默认。
 
@@ -112,7 +121,7 @@ async def ask_web_llm(
         模型回答文本。
     """
     if not token:
-        return "错误：缺少 token。请先调用 web2mcp_handshake() 拿一个专属 token，再带 token 调用本工具。"
+        return NEED_TOKEN
     if platform == "auto":
         raise ValueError("auto 暂不支持，请显式指定平台")
     r = await ask_llm_async(platform, prompt, consumer=token, model=model)
@@ -120,14 +129,14 @@ async def ask_web_llm(
 
 
 @mcp.tool()
-async def web_search(query: str, token: str, ctx: Context) -> str:
+async def web_search(query: str, ctx: Context, token: str = "") -> str:
     """搜索：获取事实/资料（下游心智=搜索）。
 
-    token: **必填**。先调 web2mcp_handshake() 拿到的专属 token。
+    token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
     自动绑定用户后台配置的上游模式（默认秘塔「简洁」，快）。
     """
     if not token:
-        return "错误：缺少 token。请先调用 web2mcp_handshake() 拿一个专属 token。"
+        return NEED_TOKEN
     m = get_minds()["search"]
     r = await ask_llm_async(
         m["platform"], query, consumer=token,
@@ -137,14 +146,14 @@ async def web_search(query: str, token: str, ctx: Context) -> str:
 
 
 @mcp.tool()
-async def web_research(topic: str, token: str, ctx: Context) -> str:
+async def web_research(topic: str, ctx: Context, token: str = "") -> str:
     """研究：深度分析/报告（下游心智=研究）。
 
-    token: **必填**。先调 web2mcp_handshake() 拿到的专属 token。
+    token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
     自动绑定用户后台配置的上游模式（默认秘塔「深度研究」，慢但出完整报告）。
     """
     if not token:
-        return "错误：缺少 token。请先调用 web2mcp_handshake() 拿一个专属 token。"
+        return NEED_TOKEN
     m = get_minds()["research"]
     r = await ask_llm_async(
         m["platform"], topic, consumer=token,
