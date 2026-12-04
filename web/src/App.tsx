@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, Bot, MessagesSquare, ScrollText, Settings } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, Bot, Database, MessagesSquare, ScrollText, Settings } from 'lucide-react'
 import { api, type Platform, type Session, type SchedulerStatus, type TaskLog, type UsageStats } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
@@ -144,87 +144,133 @@ function TasksPanel({ tasks, usage, refresh }: {
   const n = (v: number | undefined) => (v ?? 0).toLocaleString()
   // cc-switch 公式：新输入 = tokens_in − cached_tokens（cached 是前缀缓存命中的历史部分）
   const newInput = Math.max(0, (usage?.tokens_in ?? 0) - (usage?.cached_tokens ?? 0))
+  const hitRate = usage?.cache_hit_rate ?? 0
+  const msgs = usage?.message_count ?? 0
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0">
-        <CardTitle className="flex items-center gap-2">
-          <ScrollText className="h-4 w-4" /> 任务日志
-        </CardTitle>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={async () => {
-            await api.tasksClear()
-            refresh()
-          }}
-        >
-          清空
-        </Button>
-      </CardHeader>
-      <CardContent>
-        {usage && (
-          <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-xs">
-            <span className="font-medium">累计 token</span>
-            <span>新输入 <b>{n(newInput)}</b></span>
-            <span>缓存 <b>{n(usage.cached_tokens)}</b></span>
-            <span>输出 <b>{n(usage.tokens_out)}</b></span>
-            <span className="text-muted-foreground">
-              命中率 {((usage?.cache_hit_rate ?? 0) * 100).toFixed(0)}% · {usage.message_count ?? 0} 条消息
-            </span>
-          </div>
-        )}
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>时间</TableHead>
-              <TableHead>下游</TableHead>
-              <TableHead>平台</TableHead>
-              <TableHead>提示词</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead>输入</TableHead>
-              <TableHead>缓存</TableHead>
-              <TableHead>输出</TableHead>
-              <TableHead>耗时</TableHead>
-              <TableHead>详情</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {tasks.length === 0 && (
+    <div className="space-y-4">
+      {/* 顶部统计卡片：真实产出 / 真实输入 / 前缀缓存命中 */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Card>
+          <CardContent className="pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">真实产出 · 输出</span>
+              <ArrowDownRight className="h-4 w-4 text-emerald-500" />
+            </div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_out)}</div>
+            <div className="text-xs text-muted-foreground">模型生成的 token</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">真实输入 · 每轮处理量</span>
+              <ArrowUpRight className="h-4 w-4 text-sky-500" />
+            </div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_in)}</div>
+            <div className="text-xs text-muted-foreground">含前缀缓存 · 其中新增 <span className="text-sky-500">{n(newInput)}</span></div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">前缀缓存命中</span>
+              <Database className="h-4 w-4 text-violet-500" />
+            </div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.cached_tokens)}</div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-violet-500 transition-all"
+                style={{ width: `${(hitRate * 100).toFixed(1)}%` }}
+              />
+            </div>
+            <div className="mt-1 text-xs text-muted-foreground">
+              命中率 {(hitRate * 100).toFixed(1)}% · 省下重算 · {msgs} 条消息
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 每轮明细日志 */}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <CardTitle className="flex items-center gap-2">
+            <ScrollText className="h-4 w-4" /> 每轮明细
+          </CardTitle>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              await api.tasksClear()
+              refresh()
+            }}
+          >
+            清空
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
-                  暂无任务
-                </TableCell>
+                <TableHead>时间</TableHead>
+                <TableHead>下游</TableHead>
+                <TableHead>平台</TableHead>
+                <TableHead>提示词</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead className="text-right">输入</TableHead>
+                <TableHead className="text-right">缓存</TableHead>
+                <TableHead className="text-right">输出</TableHead>
+                <TableHead className="text-right">耗时</TableHead>
+                <TableHead>详情</TableHead>
               </TableRow>
-            )}
-            {tasks.map((t) => (
-              <TableRow key={t.task_id}>
-                <TableCell className="text-muted-foreground">
-                  {new Date(t.ts * 1000).toLocaleTimeString()}
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">{t.consumer || '—'}</TableCell>
-                <TableCell>{t.platform}</TableCell>
-                <TableCell className="max-w-[280px] truncate">{t.prompt}</TableCell>
-                <TableCell>
-                  <Badge
-                    variant={
-                      t.status === 'done' ? 'success' : t.status === 'error' ? 'destructive' : 'secondary'
-                    }
-                  >
-                    {t.status}
-                  </Badge>
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">{n(t.tokens_in)}</TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">{n(t.cached_tokens)}</TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">{n(t.tokens_out)}</TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">
-                  {t.duration_ms ? `${(t.duration_ms / 1000).toFixed(1)}s` : '—'}
-                </TableCell>
-                <TableCell className="max-w-[240px] truncate text-muted-foreground">{t.detail}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+            </TableHeader>
+            <TableBody>
+              {tasks.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                    暂无任务
+                  </TableCell>
+                </TableRow>
+              )}
+              {tasks.map((t) => {
+                const hit = Math.min(1, (t.cached_tokens ?? 0) / Math.max(1, t.tokens_in ?? 1))
+                return (
+                  <TableRow key={t.task_id}>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {new Date(t.ts * 1000).toLocaleTimeString()}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">{t.consumer || '—'}</TableCell>
+                    <TableCell>{t.platform}</TableCell>
+                    <TableCell className="max-w-[260px] truncate">{t.prompt}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          t.status === 'done' ? 'success' : t.status === 'error' ? 'destructive' : 'secondary'
+                        }
+                      >
+                        {t.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">{n(t.tokens_in)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-1 w-8 overflow-hidden rounded-full bg-muted">
+                          <span className="block h-full rounded-full bg-violet-500" style={{ width: `${(hit * 100).toFixed(0)}%` }} />
+                        </span>
+                        <span className="tabular-nums">{n(t.cached_tokens)}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">{n(t.tokens_out)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right text-muted-foreground tabular-nums">
+                      {t.duration_ms ? `${(t.duration_ms / 1000).toFixed(1)}s` : '—'}
+                    </TableCell>
+                    <TableCell className="max-w-[220px] truncate text-muted-foreground">{t.detail}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
   )
 }
