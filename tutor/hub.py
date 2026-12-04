@@ -1,0 +1,143 @@
+"""常驻浏览器 Hub（async）：单浏览器多 page + per-platform 锁 + enabled 过滤。
+
+核心架构（用户确认）：
+- 一个常驻 Chrome（persistent 或 cdp），多 page，每平台一个 page
+- 只有 enabled 平台才创建 page（默认不启用，前端可开可关）
+- 锁按平台域名：同域名严禁并发（风控），跨域名真并发
+- 跨平台并发用 Playwright async（sync 不能跨线程，已验证）
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from playwright.async_api import BrowserContext, Page, async_playwright
+
+from tutor.browser import BROWSER_ARGS, STEALTH, channel
+from tutor.config import (
+    DATA_DIR,
+    get_cdp_url,
+    get_headless,
+    get_mode,
+    load_providers,
+    profile_dir,
+)
+
+STATE_FILE = DATA_DIR / "state.json"
+
+# ---------------------------------------------------------------------------
+# enabled 状态（默认关，用户手动开）
+# ---------------------------------------------------------------------------
+
+
+def _state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - 无状态文件则默认
+        return {"verified": {}, "login": {}, "enabled": {}}
+
+
+def enabled_platforms() -> list[str]:
+    """enabled 开关 = True 的平台（默认关闭，前端可开可关）。"""
+    s = _state()
+    return [k for k in load_providers() if s.get("enabled", {}).get(k, False)]
+
+
+# ---------------------------------------------------------------------------
+# 常驻浏览器 Hub
+# ---------------------------------------------------------------------------
+
+
+class BrowserHub:
+    """单例常驻浏览器：每平台一个 page，平台锁隔离，enabled 平台才建 page。"""
+
+    _instance: "BrowserHub | None" = None
+
+    def __init__(self) -> None:
+        self._pw = None
+        self._context: BrowserContext | None = None
+        self._browser = None
+        self._cdp = False
+        self._pages: dict[str, Page] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    @classmethod
+    def instance(cls) -> "BrowserHub":
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    # -- 生命周期 --------------------------------------------------------
+
+    def _alive(self) -> bool:
+        try:
+            return self._context is not None and len(self._context.pages) >= 0
+        except Exception:  # noqa: BLE001 - 断开一律视为不可用
+            return False
+
+    async def start(self) -> None:
+        """启动常驻浏览器；enabled 平台各建一个 page。"""
+        if self._alive():
+            return
+        self._pw = await async_playwright().start()
+        if get_mode() == "cdp" and get_cdp_url():
+            self._cdp = True
+            self._browser = await self._pw.chromium.connect_over_cdp(get_cdp_url())
+            self._context = (
+                self._browser.contexts[0]
+                if self._browser.contexts
+                else await self._browser.new_context()
+            )
+        else:
+            self._cdp = False
+            self._context = await self._pw.chromium.launch_persistent_context(
+                user_data_dir=profile_dir(),
+                channel=channel(),
+                headless=get_headless(),
+                handle_sigint=False,
+                handle_sigterm=False,
+                args=BROWSER_ARGS,
+            )
+        await self._context.add_init_script(STEALTH)
+        # enabled 平台才启动 page（用户确认：默认不全部启用）
+        for key in enabled_platforms():
+            try:
+                await self.ensure_page(key)
+            except Exception as exc:  # noqa: BLE001 - 单平台失败不阻断
+                print(f"[hub] 启动 {key} page 失败: {str(exc)[:100]}")
+
+    async def ensure_page(self, key: str) -> Page:
+        """为平台建 page（已有且未关闭则复用）。enabled 平台专属。"""
+        if key in self._pages and not self._pages[key].is_closed():
+            return self._pages[key]
+        if self._context is None or not self._alive():
+            await self.start()
+        page = await self._context.new_page()
+        self._pages[key] = page
+        return page
+
+    def lock(self, key: str) -> asyncio.Lock:
+        """平台锁：同域名串行（严禁并发），跨域名不互斥。"""
+        if key not in self._locks:
+            self._locks[key] = asyncio.Lock()
+        return self._locks[key]
+
+    async def close(self) -> None:
+        """关闭浏览器（persistent 关闭自己；cdp 只断开不关用户浏览器）。"""
+        if not self._cdp:
+            try:
+                if self._context is not None:
+                    await self._context.close()
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            if self._pw is not None:
+                await self._pw.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        self._context = None
+        self._browser = None
+        self._pw = None
+        self._pages = {}
+        self._locks = {}
