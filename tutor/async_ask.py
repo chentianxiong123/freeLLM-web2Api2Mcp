@@ -60,7 +60,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
 
     consumer 为下游身份（token 派生），绑定持久会话。
     model 为平台模型/模式（如秘塔 简洁/深入/深度研究），可空=平台默认。
-    timeout 为等待答案秒数（心智级：search 短 / research 长）。
+    timeout 为等待答案秒数（服务级：search 短 / research 长）。
     返回 {"answer", "conversation_id", "platform", "cached"}。
     """
     if not prompt.strip():

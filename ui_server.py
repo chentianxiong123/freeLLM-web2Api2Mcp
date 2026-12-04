@@ -37,7 +37,7 @@ from tutor.config import (
     get_browser,
     get_cdp_url,
     get_interval,
-    get_minds,
+    get_services,
     get_mode,
     platform_models,
     rename_platform_model,
@@ -45,7 +45,7 @@ from tutor.config import (
     set_browser,
     set_cdp_url,
     set_interval,
-    set_mind,
+    set_service,
     set_mode,
     load_providers,
 )
@@ -169,7 +169,7 @@ class SettingsReq(BaseModel):
     max_interval: float | None = None
 
 
-class MindReq(BaseModel):
+class ServiceReq(BaseModel):
     kind: str  # search / research
     platform: str
     model: str
@@ -470,7 +470,7 @@ class RenameModelReq(BaseModel):
 
 @app.post("/api/platforms/{key}/models/rename")
 def api_rename_model(key: str, req: RenameModelReq) -> dict:
-    """重命名模式（同步修好引用它的心智绑定）。"""
+    """重命名模式（同步修好引用它的服务绑定）。"""
     try:
         return rename_platform_model(key, req.old, req.new)
     except KeyError as e:
@@ -481,7 +481,7 @@ def api_rename_model(key: str, req: RenameModelReq) -> dict:
 
 @app.delete("/api/platforms/{key}/models/{name}")
 def api_drop_model(key: str, name: str) -> dict:
-    """删除模式（正被心智引用时，引用改到该平台 default）。"""
+    """删除模式（正被服务引用时，引用改到该平台 default）。"""
     try:
         return drop_platform_model(key, name)
     except KeyError as e:
@@ -527,24 +527,27 @@ def api_set_settings(req: SettingsReq) -> dict:
     return api_settings()
 
 
-@app.get("/api/minds")
-def api_minds() -> dict:
-    """心智→(平台, 模式, 超时) 绑定（下游 search/research → 上游秘塔模式）。"""
-    minds = get_minds()
-    # 附上游模式列表（前端下拉用）
+@app.get("/api/services")
+def api_services() -> dict:
+    """服务 → 候选池（下游 search/research，各由多个平台轮流承担）。
+
+    每个池条目附上该平台支持的模式列表（前端下拉用）。
+    """
+    services = get_services()
     providers = load_providers()
-    for m in minds.values():
-        p = providers.get(m.get("platform"))
-        m["models"] = list((p.models or {}).get("list", [])) if p else []
-    return minds
+    for m in services.values():
+        for entry in m.get("pool", []):
+            prov = providers.get(entry.get("platform"))
+            entry["models"] = list((prov.models or {}).get("list", [])) if prov else []
+    return services
 
 
-@app.post("/api/minds")
-def api_set_mind(req: MindReq) -> dict:
+@app.post("/api/services")
+def api_set_service(req: ServiceReq) -> dict:
     if req.kind not in ("search", "research"):
-        raise HTTPException(400, f"未知心智: {req.kind}")
-    set_mind(req.kind, req.platform, req.model, req.timeout)
-    return api_minds()
+        raise HTTPException(400, f"未知服务: {req.kind}")
+    set_service(req.kind, req.platform, req.model, req.timeout)
+    return api_services()
 
 
 @app.post("/api/state/export")

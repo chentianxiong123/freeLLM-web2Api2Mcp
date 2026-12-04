@@ -115,14 +115,15 @@ export interface PlatformCookieInfo {
   cookies: { name: string; domain: string; path: string; expires: number | null; value_len: number }[]
 }
 
-export interface MindBind {
+export interface ServiceEntry {
   platform: string
   model: string
   timeout: number
   models?: string[]
 }
-export interface Minds {
-  [kind: string]: MindBind
+/** 服务（下游 search/research）→ 候选池 */
+export interface Services {
+  [kind: string]: { pool: ServiceEntry[] }
 }
 
 /** 某平台支持的模式（模型）配置 */
@@ -140,18 +141,18 @@ export const api = {
   setBrowser: (value: string) => j<BrowserInfo>('/api/browser', json({ value })),
   settings: () => j<Settings>('/api/settings'),
   setSettings: (s: Partial<Settings>) => j<Settings>('/api/settings', json(s)),
-  minds: () => j<Minds>('/api/minds'),
-  setMind: (kind: string, platform: string, model: string, timeout: number) =>
-    j<Minds>('/api/minds', json({ kind, platform, model, timeout })),
+  services: () => j<Services>('/api/services'),
+  setService: (kind: string, platform: string, model: string, timeout: number, on: boolean = true) =>
+    j<Services>('/api/services', json({ kind, platform, model, timeout, on })),
   /** 某平台支持的模式（模型） */
   platformModels: (key: string) => j<PlatformModels>(`/api/platforms/${key}/models`),
   /** 保存某平台支持的模式（模型） */
   savePlatformModels: (key: string, models: { list: string[]; default: string; meta: Record<string, { desc: string; speed: string }> }) =>
     j<PlatformModels>(`/api/platforms/${key}/models`, json(models)),
-  /** 重命名模式（同步修好心智引用） */
+  /** 重命名模式（同步修好服务引用） */
   renamePlatformModel: (key: string, old: string, newName: string) =>
     j<PlatformModels>(`/api/platforms/${key}/models/rename`, json({ old, new: newName })),
-  /** 删除模式（正被心智引用时改到默认模式） */
+  /** 删除模式（正被服务引用时改到默认模式） */
   dropPlatformModel: (key: string, name: string) =>
     j<PlatformModels>(`/api/platforms/${key}/models/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   setEnabled: (platform: string, enabled: boolean) =>

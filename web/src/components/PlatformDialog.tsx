@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { api, type Platform, type PlatformModels } from '@/lib/api'
+import { api, type Platform, type PlatformModels, type ServiceEntry } from '@/lib/api'
 import {
   Dialog,
   DialogContent,
@@ -19,8 +19,8 @@ interface Props {
   refresh: () => void
 }
 
-/** 心智槽位（搜索 / 研究）——全局单选，一个槽只归一个平台 */
-const MINDS: { kind: string; label: string }[] = [
+/** 下游暴露的服务（搜索 / 研究），各有一个平台候选池 */
+const SERVICES: { kind: string; label: string }[] = [
   { kind: 'search', label: '搜索' },
   { kind: 'research', label: '研究' },
 ]
@@ -34,7 +34,7 @@ interface ModelRow {
 export default function PlatformDialog({ platform, open, onOpenChange, refresh }: Props) {
   const [rows, setRows] = useState<ModelRow[]>([])
   const [defaultModel, setDefaultModel] = useState('')
-  const [minds, setMinds] = useState<Record<string, { platform: string; model: string; timeout: number }>>({})
+  const [services, setServices] = useState<Record<string, ServiceEntry | undefined>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const [adding, setAdding] = useState(false)
@@ -45,15 +45,22 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
 
   const key = platform?.key ?? ''
 
+  /** 拉服务候选池，只留本平台在各池里的条目（没有 = 不参与） */
+  const reloadServices = async () => {
+    const all = await api.services()
+    const out: Record<string, ServiceEntry | undefined> = {}
+    for (const k of Object.keys(all)) {
+      out[k] = (all[k].pool ?? []).find((p) => p.platform === key)
+    }
+    setServices(out)
+  }
+
   const load = async () => {
     if (!key) return
     setBusy(true)
     setErr('')
     try {
-      const [m, allMinds] = await Promise.all([
-        api.platformModels(key),
-        api.minds(),
-      ])
+      const m = await api.platformModels(key)
       const list = m.list.map((name) => ({
         name,
         desc: m.meta?.[name]?.desc ?? '',
@@ -61,16 +68,7 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
       }))
       setRows(list)
       setDefaultModel(m.default || list[0]?.name || '')
-      const mm: Record<string, { platform: string; model: string; timeout: number }> = {}
-      for (const k of Object.keys(allMinds)) {
-        if (k === 'platforms') continue
-        mm[k] = {
-          platform: allMinds[k].platform,
-          model: allMinds[k].model,
-          timeout: allMinds[k].timeout,
-        }
-      }
-      setMinds(mm)
+      await reloadServices()
     } catch (e) {
       setErr('加载失败：' + (e as Error).message)
     } finally {
@@ -123,14 +121,8 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
       setRenameText('')
       setMsg(`已重命名为「${nn}」`)
       refresh()
-      // 重命名可能改了心智引用，拉回来
-      const mm = await api.minds()
-      const out: Record<string, { platform: string; model: string; timeout: number }> = {}
-      for (const k of Object.keys(mm)) {
-        if (k === 'platforms') continue
-        out[k] = { platform: mm[k].platform, model: mm[k].model, timeout: mm[k].timeout }
-      }
-      setMinds(out)
+      // 重命名可能改了服务引用，拉回来
+      await reloadServices()
     } catch (e) {
       setErr('重命名失败：' + (e as Error).message)
     } finally {
@@ -139,7 +131,7 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
   }
 
   const doDrop = async (name: string) => {
-    if (!confirm(`删除模式「${name}」？正被心智引用的会改到默认模式。`)) return
+    if (!confirm(`删除模式「${name}」？正被服务引用的会改到默认模式。`)) return
     setBusy(true)
     setErr('')
     try {
@@ -149,13 +141,7 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
       if (defaultModel === name) setDefaultModel(next[0]?.name ?? '')
       setMsg(`已删除「${name}」`)
       refresh()
-      const mm = await api.minds()
-      const out: Record<string, { platform: string; model: string; timeout: number }> = {}
-      for (const k of Object.keys(mm)) {
-        if (k === 'platforms') continue
-        out[k] = { platform: mm[k].platform, model: mm[k].model, timeout: mm[k].timeout }
-      }
-      setMinds(out)
+      await reloadServices()
     } catch (e) {
       setErr('删除失败：' + (e as Error).message)
     } finally {
@@ -175,47 +161,31 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
     setAdding(false)
   }
 
-  /** 心智槽位：本平台 → 某个模式；选「不绑定」= 解绑该槽 */
-  const bindMind = async (kind: string, model: string) => {
-    const cur = minds[kind]
-    if (!cur) return
-    const next = model === '' ? { platform: '', model: '', timeout: cur.timeout } : { ...cur, platform: key, model }
+  /** 增/删本平台在某服务候选池中的席位：勾选=入池，取消=退池 */
+  const applyService = async (kind: string, on: boolean, model?: string, timeout?: number) => {
+    const cur = services[kind]
     setBusy(true)
     setErr('')
     try {
-      const all = await api.setMind(kind, next.platform, next.model, next.timeout)
-      const out: Record<string, { platform: string; model: string; timeout: number }> = {}
-      for (const k of Object.keys(all)) {
-        if (k === 'platforms') continue
-        out[k] = { platform: all[k].platform, model: all[k].model, timeout: all[k].timeout }
-      }
-      setMinds(out)
-      setMsg(model === '' ? `已解绑「${labelOf(kind)}」心智` : `「${labelOf(kind)}」→ ${key}「${model}」`)
+      await api.setService(
+        kind, key,
+        model ?? cur?.model ?? defaultModel,
+        timeout ?? cur?.timeout ?? 90,
+        on,
+      )
+      await load()
+      setMsg(on
+        ? `「${labelOf(kind)}」已加入本平台候选池`
+        : `「${labelOf(kind)}」已退出本平台候选池`)
       refresh()
     } catch (e) {
-      setErr('绑定失败：' + (e as Error).message)
+      setErr('保存失败：' + (e as Error).message)
     } finally {
       setBusy(false)
     }
   }
 
-  const setTimeoutOf = async (kind: string, timeout: number) => {
-    const cur = minds[kind]
-    if (!cur) return
-    try {
-      const all = await api.setMind(kind, cur.platform, cur.model, timeout)
-      const out: Record<string, { platform: string; model: string; timeout: number }> = {}
-      for (const k of Object.keys(all)) {
-        if (k === 'platforms') continue
-        out[k] = { platform: all[k].platform, model: all[k].model, timeout: all[k].timeout }
-      }
-      setMinds(out)
-    } catch (e) {
-      setErr('保存超时失败：' + (e as Error).message)
-    }
-  }
-
-  const labelOf = (kind: string) => MINDS.find((m) => m.kind === kind)?.label ?? kind
+  const labelOf = (kind: string) => SERVICES.find((m) => m.kind === kind)?.label ?? kind
 
   if (!platform) return null
 
@@ -259,7 +229,7 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
           <div className="space-y-1.5">
             {rows.map((r) => {
               const isDefault = defaultModel === r.name
-              const owners = MINDS.filter((m) => minds[m.kind]?.platform === key && minds[m.kind]?.model === r.name)
+              const owners = SERVICES.filter((m) => services[m.kind]?.platform === key && services[m.kind]?.model === r.name)
               return (
                 <div key={r.name} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
                   {renaming === r.name ? (
@@ -355,44 +325,51 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
           )}
         </section>
 
-        {/* ---- 心智绑定 ---- */}
+        {/* ---- 服务候选池 ---- */}
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">心智绑定</h3>
+          <h3 className="text-sm font-semibold">服务候选池</h3>
           <p className="text-xs text-muted-foreground">
-            下游只暴露「搜索 / 研究」两种心智，各归一个平台。选本平台的模式即绑定到本平台。
+            下游暴露「搜索 / 研究」两个服务，各有一个平台候选池。勾选「参与」把本平台加入该服务候选池。
           </p>
-          {MINDS.map((m) => {
-            const cur = minds[m.kind]
-            const owner = cur?.platform
-            const ownedByOther = owner && owner !== key
+          {SERVICES.map((m) => {
+            const cur = services[m.kind]
+            const joined = !!cur
             return (
               <div key={m.kind} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
                 <span className="w-12 text-sm font-medium">{m.label}</span>
-                <select
-                  className="h-8 rounded-md border border-input bg-transparent px-2 text-sm"
-                  value={owner === key ? (cur?.model ?? '') : ''}
-                  onChange={(e) => bindMind(m.kind, e.target.value)}
-                  disabled={busy}
-                >
-                  <option value="">不绑定</option>
-                  {rows.map((r) => (
-                    <option key={r.name} value={r.name}>{r.name}</option>
-                  ))}
-                </select>
-                {ownedByOther && (
-                  <span className="text-xs text-muted-foreground">
-                    当前在 <b>{owner}</b>「{cur?.model}」，选本平台模式即改绑
-                  </span>
-                )}
-                {owner === key && (
-                  <Input
-                    type="number"
-                    className="h-8 w-24"
-                    title="超时（秒）"
-                    value={cur?.timeout ?? 0}
-                    onChange={(e) => setTimeoutOf(m.kind, Number(e.target.value))}
+                <label className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={joined}
                     disabled={busy}
+                    onChange={(e) => applyService(m.kind, e.target.checked)}
                   />
+                  参与
+                </label>
+                {joined ? (
+                  <>
+                    <select
+                      className="h-8 rounded-md border border-input bg-transparent px-2 text-sm"
+                      value={cur?.model ?? ''}
+                      disabled={busy}
+                      onChange={(e) => applyService(m.kind, true, e.target.value)}
+                    >
+                      {rows.map((r) => (
+                        <option key={r.name} value={r.name}>{r.name}</option>
+                      ))}
+                    </select>
+                    <Input
+                      type="number"
+                      className="h-8 w-24"
+                      title="超时（秒）"
+                      value={cur?.timeout ?? 0}
+                      disabled={busy}
+                      onChange={(e) => applyService(m.kind, true, undefined, Number(e.target.value))}
+                    />
+                  </>
+                ) : (
+                  <span className="text-xs text-muted-foreground">本平台不参与该服务</span>
                 )}
               </div>
             )

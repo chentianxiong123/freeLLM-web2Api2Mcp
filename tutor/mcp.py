@@ -14,7 +14,7 @@ import json
 from mcp.server.mcpserver import Context, MCPServer
 
 from tutor.async_ask import ask_llm_async
-from tutor.config import get_minds, load_providers
+from tutor.config import load_providers, service_pool
 
 # 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
 _SERVER_DESCRIPTION = (
@@ -23,7 +23,7 @@ _SERVER_DESCRIPTION = (
 )
 
 _SERVER_INSTRUCTIONS = """\
-Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「心智」调用，不用关心上游平台/模式。
+Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「服务」调用，不用关心上游平台/模式。
 
 ## 使用流程（必须遵守）
 1. 对话开始时**先调一次** `web2mcp_handshake()`，拿回一个专属 token。
@@ -33,13 +33,13 @@ Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「心智」调�
 
 ## 工具
 - `web2mcp_handshake()`  握手：拿专属 token（对话开始时调一次）
-- `web_search(query, token)`  搜索心智：取事实/资料，快（默认绑秘塔「简洁」，~25s）
-- `web_research(topic, token)` 研究心智：深度分析报告，慢（默认绑秘塔「深度研究」，可出万字报告）
+- `web_search(query, token)`  搜索服务：取事实/资料，快（默认绑秘塔「简洁」，~25s）
+- `web_research(topic, token)` 研究服务：深度分析报告，慢（默认绑秘塔「深度研究」，可出万字报告）
 - `ask_web_llm(platform, prompt, token, model)` 平台级：显式指定平台/模式（高级/调试用）
 - `list_web_llms()` 列平台状态（无需 token）
 
-## 心智 vs 平台
-心智（search/research）到上游平台+模式的绑定由后台控制台配置（管理台设置页），
+## 服务 vs 平台
+服务（search/research）到上游平台+模式的绑定由后台控制台配置（管理台设置页），
 可改可都绑同一模式。**一般直接用 web_search / web_research，不用管上游是哪个平台。**
 
 ## 会话续接
@@ -50,7 +50,7 @@ Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「心智」调�
 - 秘塔是搜索型：只适合问**搜索类/事实类**问题（别拿去写代码/创作）。
 - 上游有速率风控：同平台串行（自动排队），不要并发刷同一平台。
 - 上游弹验证码会弹系统通知叫人工处理，不要重试。
-- 超时按心智配置（搜索短 / 研究长），研究类可能 >2 分钟。
+- 超时按服务配置（搜索短 / 研究长），研究类可能 >2 分钟。
 """
 
 # 缺 token 时的返回文案：token 改成可选参数（不触发 schema 校验），
@@ -130,38 +130,45 @@ async def ask_web_llm(
 
 @mcp.tool()
 async def web_search(query: str, ctx: Context, token: str = "") -> str:
-    """搜索：获取事实/资料（下游心智=搜索）。
+    """搜索：获取事实/资料（下游服务=搜索）。
 
     token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
-    自动绑定用户后台配置的上游模式（默认秘塔「简洁」，快）。
+    自动走「搜索」服务候选池里配的上游平台+模式。
     """
     if not token:
         return NEED_TOKEN
-    m = get_minds()["search"]
-    if not m.get("platform"):
-        return "「搜索」心智尚未绑定任何平台，请到控制台总览页点开对应供应商的「详情/编辑」完成绑定。"
-    r = await ask_llm_async(
-        m["platform"], query, consumer=token,
-        model=m["model"], timeout=m["timeout"],
-    )
-    return r["answer"]
+    return await _ask_service("search", query, token)
 
 
 @mcp.tool()
 async def web_research(topic: str, ctx: Context, token: str = "") -> str:
-    """研究：深度分析/报告（下游心智=研究）。
+    """研究：深度分析/报告（下游服务=研究）。
 
     token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
-    自动绑定用户后台配置的上游模式（默认秘塔「深度研究」，慢但出完整报告）。
+    自动走「研究」服务候选池里配的上游平台+模式（慢但出完整报告）。
     """
     if not token:
         return NEED_TOKEN
-    m = get_minds()["research"]
-    if not m.get("platform"):
-        return "「研究」心智尚未绑定任何平台，请到控制台总览页点开对应供应商的「详情/编辑」完成绑定。"
+    return await _ask_service("research", topic, token)
+
+
+async def _ask_service(kind: str, prompt: str, token: str) -> str:
+    """走某服务候选池提问。
+
+    TODO(绑定方案)：现在临时取池首条目。正确实现是
+    (consumer, 服务) → 平台+模式 的硬绑定：首次调用从池里选一个并锁住，
+    之后一辈子走绑定的那个（平台会话的模式一旦建立不能切，
+    所以 search/research 也不能共享会话）。
+    """
+    pool = service_pool(kind)
+    if not pool:
+        label = "搜索" if kind == "search" else "研究"
+        return (f"「{label}」服务候选池为空，请到控制台总览页点开供应商的「详情/编辑」，"
+                f"勾选该平台「参与」该服务。")
+    entry = pool[0]
     r = await ask_llm_async(
-        m["platform"], topic, consumer=token,
-        model=m["model"], timeout=m["timeout"],
+        entry["platform"], prompt, consumer=token,
+        model=entry.get("model", ""), timeout=float(entry.get("timeout", 90)),
     )
     return r["answer"]
 

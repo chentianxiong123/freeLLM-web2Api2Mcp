@@ -143,8 +143,30 @@ def save_platform_models(key: str, models: dict) -> dict:
     return platform_models(key)
 
 
+def _resync_service_pool(transform: dict[str, list[dict] | None]) -> bool:
+    """按服务候选池结构重排 settings.services（改完返回是否有改动）。
+
+    transform: {kind: 新 pool}；值为 None 表示该服务池变空。
+    """
+    s = _settings()
+    _services_migrated(s)
+    services = _services_raw(s)
+    changed = False
+    for kind, new_pool in transform.items():
+        cur = services.get(kind) or {}
+        if new_pool is None:
+            new_pool = []
+        if _service_pool(kind, cur) != new_pool:
+            services[kind] = {"pool": new_pool}
+            changed = True
+    if changed:
+        s["services"] = services
+        _save_settings(s)
+    return changed
+
+
 def rename_platform_model(key: str, old: str, new: str) -> dict:
-    """重命名模式，并同步修好引用它的心智绑定（settings.minds）。"""
+    """重命名模式，并同步修好引用它的服务绑定（settings.services）。"""
     new = new.strip()
     if not new:
         raise ValueError("新名字不能为空")
@@ -162,20 +184,19 @@ def rename_platform_model(key: str, old: str, new: str) -> dict:
     if models["default"] == old:
         models["default"] = new
     saved = save_platform_models(key, models)
-    # 同步心智引用
-    s = _settings()
-    changed = False
-    for kind, m in (s.get("minds") or {}).items():
-        if m.get("platform") == key and m.get("model") == old:
-            m["model"] = new
-            changed = True
-    if changed:
-        _save_settings(s)
+    # 同步服务候选池里对该模式的引用（多对多：逐服务逐条改）
+    _resync_service_pool({
+        kind: [
+            {**p, "model": new} if p.get("platform") == key and p.get("model") == old else p
+            for p in get_services()[kind]["pool"]
+        ]
+        for kind in DEFAULT_SERVICES
+    })
     return saved
 
 
 def drop_platform_model(key: str, name: str) -> dict:
-    """删除模式；正被心智引用时，引用改到该平台 default（无 default 则解绑）。
+    """删除模式；正被服务引用时，引用改到该平台 default（无 default 则解绑）。
 
     删到最后一个时，该平台回到「无模式概念」态（models: null）。
     """
@@ -189,18 +210,20 @@ def drop_platform_model(key: str, name: str) -> dict:
     elif models["default"] == name:
         models["default"] = models["list"][0]
     saved = save_platform_models(key, models)
-    s = _settings()
-    changed = False
-    for kind, m in (s.get("minds") or {}).items():
-        if m.get("platform") == key and m.get("model") == name:
-            if saved["default"]:
-                m["model"] = saved["default"]
+    # 同步服务候选池：引用了被删模式的平台 → 改到该平台 default；无 default 则退出该服务池
+    out = {}
+    for kind in DEFAULT_SERVICES:
+        pool = get_services()[kind]["pool"]
+        new_pool = []
+        for p in pool:
+            if p.get("platform") == key and p.get("model") == name:
+                if saved["default"]:
+                    new_pool.append({**p, "model": saved["default"]})
+                # 无 default → 不保留（退出该服务池）
             else:
-                m["platform"] = ""
-                m["model"] = ""
-            changed = True
-    if changed:
-        _save_settings(s)
+                new_pool.append(p)
+        out[kind] = new_pool
+    _resync_service_pool(out)
     return saved
 
 
@@ -224,10 +247,11 @@ DEFAULT_SETTINGS = {
     "min_interval": 5.0,     # 提问最小间隔（秒，风控：串行+随机延迟）
     "max_interval": 15.0,    # 提问最大间隔（秒，随机上限）
 }
-# 心智模式默认绑定（下游暴露：search 搜索 / research 研究；用户后台可改，可都绑同一上游模式）
-DEFAULT_MINDS = {
-    "search":   {"platform": "metaso", "model": "简洁",   "timeout": 90},
-    "research": {"platform": "metaso", "model": "深度研究", "timeout": 300},
+# 服务模式默认绑定（下游暴露：search 搜索 / research 研究；用户后台可改，可都绑同一上游模式）
+DEFAULT_SERVICES = {
+    # 服务 → 候选池（多对多：一个服务可由多个平台轮流承担，路由交给 scheduler）
+    "search":   {"pool": [{"platform": "metaso", "model": "简洁",   "timeout": 90}]},
+    "research": {"pool": [{"platform": "metaso", "model": "深度研究", "timeout": 300}]},
 }
 ALLOWED_BROWSERS = ("chrome", "msedge", "chromium")
 ALLOWED_MODES = ("persistent", "cdp")
@@ -244,22 +268,76 @@ def _save_settings(s: dict) -> None:
     SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def get_minds() -> dict:
-    """心智→(平台, 模型, 超时) 绑定。默认 search→metaso简洁, research→metaso深度研究。
-    用户后台可改（如 search/research 都绑简洁）。"""
-    s = _settings().get("minds") or {}
+def _service_pool(kind: str, raw: dict) -> list[dict]:
+    """读某服务的候选池；兼容旧单平台格式（platform/model/timeout）自动迁移。"""
+    if "pool" in raw:
+        return [dict(p) for p in (raw.get("pool") or [])]
+    if raw.get("platform"):
+        return [{"platform": raw["platform"], "model": raw.get("model", ""),
+                 "timeout": float(raw.get("timeout", 90))}]
+    return []
+
+
+def _services_raw(s: dict) -> dict:
+    """读服务配置：新旧键按**池条目** union 合并，返回 {kind: {"pool": [... ]}}。
+
+    不能整键覆盖：迁移期间旧 minds 键里未搬完的服务，会被新键静默丢掉
+    （落回默认值）。所以按平台去重合并，两边都留。
+    """
+    merged: dict[str, list[dict]] = {}
+    for src in (s.get("minds") or {}, s.get("services") or {}):
+        for k, v in src.items():
+            for p in _service_pool(k, v or {}):
+                plat = p.get("platform")
+                cur = merged.setdefault(k, [])
+                if not any(c.get("platform") == plat for c in cur):
+                    cur.append(p)
+    return {k: {"pool": v} for k, v in merged.items()}
+
+
+def _services_migrated(s: dict) -> None:
+    """写入前把旧键 minds 合并进 services 并删旧键（避免新旧两键长期共存）。"""
+    if "minds" in s:
+        s["services"] = _services_raw(s)
+        s.pop("minds", None)
+
+
+def get_services() -> dict:
+    """服务 → 候选池（多对多）。每个服务可被多个平台轮流承担。"""
+    s = _services_raw(_settings())
     out = {}
-    for kind, default in DEFAULT_MINDS.items():
-        out[kind] = {**default, **(s.get(kind) or {})}
+    for kind, default in DEFAULT_SERVICES.items():
+        raw = s.get(kind) or {}
+        pool = _service_pool(kind, raw) if raw else [dict(x) for x in default["pool"]]
+        out[kind] = {"pool": pool}
     return out
 
 
-def set_mind(kind: str, platform: str, model: str, timeout: float) -> None:
-    """设置心智绑定（kind=search/research）。"""
+def set_service(kind: str, platform: str, model: str, timeout: float,
+             on: bool = True) -> dict:
+    """增/删某平台在某服务候选池中的席位（勾选/取消）。
+
+    on=True  入池（同平台重复勾选 = 覆盖其模式/超时）
+    on=False 退池
+    """
     s = _settings()
-    s.setdefault("minds", {})
-    s["minds"][kind] = {"platform": platform, "model": model, "timeout": float(timeout)}
+    _services_migrated(s)
+    s.setdefault("services", {})
+    cur = _services_raw(s).get(kind) or {}
+    pool = _service_pool(kind, cur)
+    if on:
+        pool = [p for p in pool if p.get("platform") != platform]
+        pool.append({"platform": platform, "model": model, "timeout": float(timeout)})
+    else:
+        pool = [p for p in pool if p.get("platform") != platform]
+    s["services"][kind] = {"pool": pool}
     _save_settings(s)
+    return get_services()
+
+
+def service_pool(kind: str) -> list[dict]:
+    """某服务的候选池（供路由用）：[{platform, model, timeout}]。"""
+    return list(get_services()[kind].get("pool") or [])
 
 
 def get_browser() -> str:
