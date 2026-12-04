@@ -14,7 +14,7 @@ import time
 
 from tutor import sessions, sysapi
 from tutor import tasks
-from tutor.async_driver import AsyncWebDriver
+from tutor.drivers import get_driver
 from tutor.config import get_interval, get_provider, load_providers
 from tutor.hub import BrowserHub
 from tutor.scheduler import scheduler
@@ -89,7 +89,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             provider = get_provider(platform)
             page = await hub.ensure_page(platform)
 
-            drv = AsyncWebDriver(page, provider)
+            drv = get_driver(platform)(page, provider)
             # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
             entry = sessions.pool.get(consumer, platform)
             if entry and entry.get("url"):
