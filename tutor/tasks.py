@@ -121,7 +121,7 @@ def get_task(tid: str) -> dict[str, Any] | None:
 
 # ---- 任务日志（管理面板：最近任务 + 错误）----
 _LOG: list[dict] = []
-_LOG_MAX = 100
+_LOG_MAX = 10000  # 严肃日志：保留最近 10000 条（不是 100），落盘重启不丢
 _LOG_LOCK = threading.Lock()
 
 
