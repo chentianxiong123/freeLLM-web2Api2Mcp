@@ -111,20 +111,27 @@ def _client_name(ctx: Context | None) -> str:
 
 
 def _bind_on_handshake(token: str) -> None:
-    """握手时调度：从服务候选池里挑一个空闲平台，绑上。
+    """握手时调度：从服务候选池里挑一个平台，预留到会话池。
 
     空闲 = 已登录 + 已启用 + 未冷却。优先挑搜索和研究都参与的平台
     （一个平台管两个服务）；这种为空时退到任一服务的池。
+    全冷却时仍绑一个（「绑定一辈子」优先；冷却的提问时会明确提示）。
     """
-    from tutor.binding import bindings
+    from tutor.sessions import pool
     from tutor.config import handshake_candidates
     from tutor.scheduler import scheduler
 
     idle = scheduler.idle_map()
-    for cand in handshake_candidates():
+    both, rest = handshake_candidates()
+    for cand in (both, rest):
         plat = scheduler.pick_idle({k: bool(idle.get(k, False)) for k in cand})
         if plat:
-            bindings.bind(token, plat)
+            pool.reserve_platform(token, plat)
+            return
+    # 全冷却：仍绑一个（不因冷却就不给绑定）
+    for cand in (both, rest):
+        if cand:
+            pool.reserve_platform(token, cand[0])
             return
 
 
@@ -185,14 +192,19 @@ async def web_research(topic: str, ctx: Context, token: str = "") -> str:
 async def _ask_service(kind: str, prompt: str, token: str) -> str:
     """走某服务的绑定平台提问。
 
-    平台由握手时的绑定决定（纯靠 token 找，按 token 走）；
+    平台由握手时的预留决定（纯靠 token 找，按 token 走）；
     会话按 (token, 服务) 分，搜索/研究各开各的。
     """
-    from tutor.binding import bindings
+    from tutor.sessions import pool
+    from tutor.scheduler import scheduler
 
-    platform = bindings.get(token)
+    platform = pool.platform_of(token)
     if not platform:
         return ("错误：token 没有绑定。请调用 `web2mcp_handshake()` 拿新 token 再试。")
+    # 绑定的平台冷却中：明确提示，不硬闯（等它恢复）
+    if scheduler.cooldown.is_cooling(platform):
+        remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
+        return (f"绑定的平台正在冷却（剩约{int(remain)}秒），请稍后再试。")
     # 该平台上为这个服务配的模式/超时（没配则用平台默认）
     entry = next((p for p in service_pool(kind) if p.get("platform") == platform), None)
     r = await ask_llm_async(

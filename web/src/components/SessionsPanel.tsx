@@ -145,7 +145,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
                         size="sm"
                         className="text-destructive hover:text-destructive"
                         onClick={async () => {
-                          await api.sessionUnbind(s.consumer, s.session)
+                          await api.sessionUnbind(s.consumer)
                           refresh()
                         }}
                       >

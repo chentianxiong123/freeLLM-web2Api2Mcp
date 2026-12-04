@@ -7,34 +7,8 @@ from tutor.scheduler import (
     RouteDecision,
     Scheduler,
     SerialQueue,
-    SessionAffinity,
     WeightedRoundRobin,
 )
-
-
-# ---- 会话亲和 ----
-def test_session_affinity_set_get():
-    a = SessionAffinity(ttl=60)
-    assert a.get("c1", "deepseek") is None
-    a.set("c1", "deepseek", "abc123")
-    assert a.get("c1", "deepseek") == "abc123"
-    assert a.get("c2", "deepseek") is None  # 不同消费者隔离
-
-
-def test_session_affinity_ttl():
-    a = SessionAffinity(ttl=0.1)
-    a.set("c1", "kimi", "xyz")
-    assert a.get("c1", "kimi") == "xyz"
-    time.sleep(0.15)
-    assert a.get("c1", "kimi") is None  # 过期回收
-
-
-def test_session_affinity_multi_platform():
-    a = SessionAffinity(ttl=60)
-    a.set("c1", "deepseek", "cid-ds")
-    a.set("c1", "doubao", "cid-db")
-    assert a.get("c1", "deepseek") == "cid-ds"
-    assert a.get("c1", "doubao") == "cid-db"  # 同消费者每平台各一
 
 
 # ---- 加权轮换 ----
@@ -113,13 +87,13 @@ def test_scheduler_cache_route():
     assert d.cached and d.answer == "cached-answer"
 
 
-def test_scheduler_affinity_commit():
-    s = Scheduler(affinity_ttl=60)
-    d = s.route("c1", "deepseek", "q2", enabled={"deepseek": True})
+def test_scheduler_binding_no_swap_when_cooling():
+    """硬绑定：指定平台冷却时也不换（绑定一辈子，不偷偷换平台）。"""
+    s = Scheduler()
+    s.on_error("deepseek")  # 冷却 deepseek
+    d = s.route("c1", "deepseek", "q2", enabled={"deepseek": True, "doubao": True})
+    assert d.platform == "deepseek"
     assert not d.cached
-    s.commit("c1", "deepseek", "q2", "cid-42", "answer-42")
-    d2 = s.route("c1", "deepseek", "q3", enabled={"deepseek": True})
-    assert d2.conversation_id == "cid-42"  # 会话亲和：续聊
 
 
 def test_scheduler_cooldown_excludes():

@@ -15,49 +15,11 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-# ============ 会话亲和（SessionAffinity）============
-class SessionAffinity:
-    """consumer+platform → conversation_id 映射（同消费者同会话），TTL 回收。"""
-
-    def __init__(self, ttl: float = 1800) -> None:
-        self._ttl = ttl
-        self._m: dict[str, tuple[str, float]] = {}  # key -> (cid, last_used)
-        self._lock = threading.Lock()
-
-    @staticmethod
-    def _key(consumer: str, platform: str) -> str:
-        return f"{consumer}\x1f{platform}"
-
-    def get(self, consumer: str, platform: str) -> str | None:
-        """取该消费者+平台的会话（未过期），续聊用。"""
-        key = self._key(consumer, platform)
-        with self._lock:
-            hit = self._m.get(key)
-            if not hit:
-                return None
-            cid, used = hit
-            if time.time() - used > self._ttl:
-                del self._m[key]
-                return None
-            self._m[key] = (cid, time.time())
-            return cid
-
-    def set(self, consumer: str, platform: str, cid: str) -> None:
-        key = self._key(consumer, platform)
-        with self._lock:
-            self._m[key] = (cid, time.time())
-            if len(self._m) > 4096:  # 防无限增长
-                self._gc()
-
-    def _gc(self) -> None:
-        now = time.time()
-        expired = [k for k, (_, used) in self._m.items() if now - used > self._ttl]
-        for k in expired:
-            del self._m[k]
-
-    def size(self) -> int:
-        with self._lock:
-            return len(self._m)
+# ============ 会话映射 ============
+# 唯一真相在持久会话池（tutor/sessions.py，落盘 data/sessions.json，键 consumer+会话槽）。
+# 之前还有个内存 SessionAffinity（consumer+platform → cid，TTL 回收）——
+# 它和会话池重复，且键是「平台」：同一 token 的 search/research 在同一平台时
+# 会互相覆盖（两个服务串会话）。所以删掉，只留会话池一份真相。
 
 
 # ============ 平滑加权轮换（WeightedRoundRobin）============
@@ -212,11 +174,9 @@ class Scheduler:
 
     def __init__(
         self,
-        affinity_ttl: float = 1800,
         cache_ttl: float = 600,
         cooldown_sec: float = 300,
     ) -> None:
-        self.affinity = SessionAffinity(affinity_ttl)
         self.rr = WeightedRoundRobin()
         self.cooldown = Cooldown(cooldown_sec)
         self.cache = CacheRoute(cache_ttl)
@@ -248,12 +208,12 @@ class Scheduler:
             if not platform:
                 return RouteDecision(platform, conversation_id="")
         elif platform:
-            if (enabled and not enabled.get(platform, True)) or self.cooldown.is_cooling(platform):
-                platform = self._pick_platform(enabled or {}, weights or {}) or platform
+            # 硬绑定：指定了就用它，不换。冷却也等它恢复（握手时已按「未冷却」挑过），
+            # 不因为冷却而偷偷换到别的平台（那会打破「绑定一辈子」）。
+            pass
 
-        # 会话亲和
-        cid = self.affinity.get(consumer, platform)
-        return RouteDecision(platform, conversation_id=cid or "")
+        # 会话真相在持久会话池（按 consumer+会话槽 存），路由不维护会话映射
+        return RouteDecision(platform)
 
     def pick_idle(self, candidates: dict[str, bool],
                weights: dict[str, int] | None = None) -> str | None:
@@ -290,15 +250,12 @@ class Scheduler:
         consumer: str,
         platform: str,
         prompt: str,
-        conversation_id: str,
         answer: str,
     ) -> None:
-        """执行成功后：写缓存 + 更新会话亲和 + 清冷却。"""
+        """执行成功后：写缓存 + 清冷却（会话映射由持久会话池负责）。"""
         key = self.cache.make_key(consumer, platform, prompt)
         if answer:
             self.cache.set(key, answer)
-        if conversation_id:
-            self.affinity.set(consumer, platform, conversation_id)
         self.cooldown.clear(platform)
 
     def on_error(self, platform: str, cooldown_sec: float | None = None) -> None:
@@ -306,10 +263,12 @@ class Scheduler:
         self.cooldown.mark_error(platform, cooldown_sec)
 
     def status(self) -> dict:
-        """调度运行态（供管理面板）：冷却中 + 缓存规模 + 会话亲和规模。"""
+        """调度运行态（供管理面板）：冷却中 + 持久会话池规模 + 队列忙闲。"""
+        from tutor.sessions import pool
+
         return {
             "cooling": self.cooldown.status(),
-            "affinity_sessions": self.affinity.size(),
+            "sessions": pool.size(),
             "queue_busy": not self.queue._lock.locked(),
         }
 

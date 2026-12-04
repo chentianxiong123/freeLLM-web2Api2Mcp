@@ -95,13 +95,15 @@ class SessionPool:
             self._save()
             return dict(self._m[k], key=k)
 
-    def unbind(self, consumer: str, session: str) -> bool:
+    def unbind_consumer(self, consumer: str) -> int:
+        """解绑一个 token：删掉它所有会话槽（平台绑定是 token 级的）。"""
         with self._lock:
-            k = _key(consumer, session)
-            removed = self._m.pop(k, None)
-            if removed is not None:
+            keys = [k for k, v in self._m.items() if v.get("consumer") == consumer]
+            for k in keys:
+                del self._m[k]
+            if keys:
                 self._save()
-            return removed is not None
+            return len(keys)
 
     def clear(self) -> int:
         with self._lock:
@@ -110,7 +112,51 @@ class SessionPool:
             self._save()
             return n
 
-    # ---- 刷新 last_used（命中续接时）----
+    def size(self) -> int:
+        with self._lock:
+            return len(self._m)
+
+    # ---- 平台绑定（一次握手绑死）----
+    def reserve(self, consumer: str, session: str, platform: str) -> None:
+        """握手时预留：把平台写到这个会话槽（会话内容稍后填充）。
+
+        platform 更新（重绑时统一新平台），但已有会话（cid/url/calls）不动——
+        只在还没会话时才初始化空条目。
+        """
+        with self._lock:
+            k = _key(consumer, session)
+            if k not in self._m:
+                self._m[k] = {
+                    "consumer": consumer,
+                    "session": session,
+                    "platform": platform,
+                    "cid": "",
+                    "url": "",
+                    "created_at": time.time(),
+                    "last_used": time.time(),
+                    "calls": 0,
+                    "name": "",
+                }
+            else:
+                self._m[k]["platform"] = platform
+            self._save()
+
+    def platform_of(self, consumer: str) -> str | None:
+        """按 token 找绑定平台（纯靠 token，不管底下是什么）。"""
+        with self._lock:
+            for v in self._m.values():
+                if v.get("consumer") == consumer and v.get("platform"):
+                    return v["platform"]
+        return None
+
+    def reserve_platform(
+        self, consumer: str, platform: str,
+        sessions: tuple[str, ...] = ("search", "research"),
+    ) -> None:
+        """握手时给每个服务槽都预留同一个平台（搜索/研究各开各的会话）。"""
+        for s in sessions:
+            self.reserve(consumer, s, platform)
+
     def touch(self, consumer: str, session: str) -> None:
         with self._lock:
             k = _key(consumer, session)

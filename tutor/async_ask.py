@@ -15,7 +15,7 @@ import time
 from tutor import sessions, sysapi
 from tutor import tasks
 from tutor.drivers import get_driver
-from tutor.config import get_interval, get_provider, load_providers
+from tutor.config import get_interval, get_provider
 from tutor.hub import BrowserHub
 from tutor.scheduler import scheduler
 
@@ -73,7 +73,6 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 "platform": d.platform, "cached": True}
 
     platform = d.platform
-    cid = d.conversation_id or ""
     t0 = time.time()
     hub = BrowserHub.instance()
     await hub.start()
@@ -86,10 +85,10 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             page = await hub.ensure_page(platform)
 
             drv = get_driver(platform)(page, provider)
-            # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
-            # 会话槽区分：search/research 各开各的会话（平台会话的模式不能切）
-            entry = sessions.pool.get(consumer, session)
-            if entry and entry.get("url"):
+            # 持久化池：会话槽区分 search/research（平台会话的模式不能切，各开各的）
+            entry = sessions.pool.get(consumer, session) or {}
+            cid = entry.get("cid") or ""
+            if entry.get("url"):
                 await drv.goto_session(entry["url"])
             elif cid:
                 await drv.resume(cid)
@@ -103,7 +102,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             result_cid = cid or await drv.current_cid()
             result_url = page.url
 
-            scheduler.commit(consumer, platform, prompt, result_cid, answer)
+            scheduler.commit(consumer, platform, prompt, answer)
             if result_cid:
                 sessions.pool.bind(consumer, session, result_cid, result_url,
                                    platform=platform)

@@ -29,7 +29,6 @@ from tutor import ask
 from tutor import cookies
 from tutor import login as tutor_login
 from tutor import sessions
-from tutor.binding import bindings
 from tutor import tasks
 from tutor.scheduler import scheduler
 from tutor.config import (
@@ -423,30 +422,6 @@ def api_set_enabled(req: EnabledReq) -> dict:
     return ask.set_enabled(req.platform, req.enabled)
 
 
-# ---------- 握手绑定表（token → 平台）----------
-@app.get("/api/bindings")
-def api_bindings() -> list[dict]:
-    """握手绑定表：token → 平台（一次握手绑死，落盘持久）。"""
-    return bindings.list()
-
-
-class BindingReq(BaseModel):
-    token: str
-
-
-@app.post("/api/bindings/unbind")
-def api_binding_unbind(req: BindingReq) -> dict:
-    """解绑一个 token（下次提问需重新握手）。"""
-    ok = bindings.unbind(req.token)
-    return {"ok": ok}
-
-
-@app.post("/api/bindings/clear")
-def api_binding_clear() -> dict:
-    """清空全部握手绑定。"""
-    return {"cleared": bindings.clear()}
-
-
 @app.get("/api/platforms")
 def api_platforms() -> list[dict]:
     return ask.list_llms()
@@ -725,9 +700,9 @@ def api_session_bind(req: SessionBindReq) -> dict:
 
 @app.post("/api/sessions/unbind")
 def api_session_unbind(req: SessionReq) -> dict:
-    """解绑一个会话。"""
-    ok = sessions.pool.unbind(req.consumer, req.session)
-    return {"ok": ok}
+    """解绑一个 token：删掉它所有会话槽（平台绑定是 token 级的，不按槽删）。"""
+    n = sessions.pool.unbind_consumer(req.consumer)
+    return {"ok": n > 0, "cleared": n}
 
 
 @app.post("/api/sessions/clear")
@@ -772,7 +747,7 @@ def api_scheduler_status() -> dict:
     cooling = {}
     for k, v in st["cooling"].items():
         cooling[k] = {"remain": v, "name": plats.get(k, {}).get("name", k)}
-    return {"cooling": cooling, "sessions": st["affinity_sessions"],
+    return {"cooling": cooling, "sessions": st["sessions"],
             "queue_busy": st["queue_busy"]}
 
 

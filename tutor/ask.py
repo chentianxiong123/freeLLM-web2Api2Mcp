@@ -99,6 +99,9 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
         raise ValueError("prompt 不能为空")
     from tutor.scheduler import scheduler
 
+    # 平台级调用（/api/ask / ask_web_llm）用独立会话槽，不和搜索/研究混
+    session = f"raw:{platform}"
+
     d = scheduler.route(consumer, platform, prompt, enabled=_enabled_map(), weights={})
     if d.cached:
         return {"answer": d.answer, "conversation_id": d.conversation_id,
@@ -117,7 +120,7 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
                 try:
                     drv = WebDriver(page, provider)
                     # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
-                    entry = sessions.pool.get(consumer, platform)
+                    entry = sessions.pool.get(consumer, session)
                     if entry and entry.get("url"):
                         drv.goto_session(entry["url"])
                     elif cid:
@@ -130,10 +133,11 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
                     result_url = page.url
                 finally:
                     restore_window(page)  # 答完恢复窗口
-            scheduler.commit(consumer, platform, prompt, result_cid, answer)
+            scheduler.commit(consumer, platform, prompt, answer)
             # 写回持久化池（存真实 URL，续接直跳）
             if result_cid:
-                sessions.pool.bind(consumer, platform, result_cid, result_url)
+                sessions.pool.bind(consumer, session, result_cid, result_url,
+                                   platform=platform)
             return {"answer": answer, "conversation_id": result_cid,
                     "platform": platform, "cached": False}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台（降风控）

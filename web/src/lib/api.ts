@@ -174,8 +174,8 @@ export const api = {
   sessions: () => j<Session[]>('/api/sessions'),
   sessionBind: (s: { consumer: string; session: string; platform?: string; cid?: string; url?: string; name?: string }) =>
     j<Session>('/api/sessions/bind', json(s)),
-  sessionUnbind: (consumer: string, session: string) =>
-    j<{ ok: boolean }>('/api/sessions/unbind', json({ consumer, session })),
+  sessionUnbind: (consumer: string) =>
+    j<{ ok: boolean; cleared: number }>('/api/sessions/unbind', json({ consumer })),
   /** 在浏览器里后台打开该会话（立即返回，不阻塞） */
   sessionOpen: (consumer: string, session: string) =>
     j<{ accepted: boolean; url: string }>('/api/sessions/open', json({ consumer, session })),
