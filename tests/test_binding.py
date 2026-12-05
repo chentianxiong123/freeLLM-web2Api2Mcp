@@ -69,6 +69,39 @@ def test_no_unbind_api(tmp_path):
     assert not hasattr(p, "unbind_consumer")
 
 
+def test_session_accumulates_rounds_and_tokens(tmp_path):
+    """会话自带累计账：轮数 + token 累加，标题首轮自动生成。"""
+    p = sessions_mod.SessionPool(tmp_path / "sessions.json")
+    # 握手绑定（不算轮数）
+    p.bind("t1", "metaso", "简洁", count=False)
+    e = p.get("t1")
+    assert e["rounds"] == 0 and e["tokens_in"] == 0
+
+    # 第 1 轮：记账 + 轮数 + 标题
+    u1 = {"tokens_in": 10, "tokens_out": 20, "cached_tokens": 0,
+          "thinking_tokens": 5, "retrieved_tokens": 3, "rounds": 1}
+    p.bind("t1", "metaso", "简洁", cid="cid1", url="https://x/1",
+           title="量子退相干原理", usage=u1, count=False)
+    e = p.get("t1")
+    assert e["rounds"] == 1 and e["tokens_in"] == 10 and e["tokens_out"] == 20
+    assert e["title"] == "量子退相干原理" and e["cid"] == "cid1"
+
+    # 第 2 轮：累加（不覆盖）
+    u2 = {"tokens_in": 15, "tokens_out": 25, "cached_tokens": 10,
+          "thinking_tokens": 6, "retrieved_tokens": 4, "rounds": 1}
+    p.bind("t1", "metaso", "简洁", cid="cid1", url="https://x/1",
+           usage=u2, count=False)
+    e = p.get("t1")
+    assert e["rounds"] == 2
+    assert e["tokens_in"] == 25 and e["tokens_out"] == 45
+    assert e["cached_tokens"] == 10 and e["retrieved_tokens"] == 7
+    assert e["title"] == "量子退相干原理"  # 标题不被覆盖
+
+    # 落盘持久（重启后仍在）
+    e2 = sessions_mod.SessionPool(tmp_path / "sessions.json").get("t1")
+    assert e2["rounds"] == 2 and e2["tokens_in"] == 25
+
+
 def test_global_pool_not_touched(tmp_path):
     """测试不得污染真实 data/sessions.json。"""
     import json

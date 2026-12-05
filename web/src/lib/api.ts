@@ -61,9 +61,18 @@ export interface Session {
   model: string
   cid: string
   url: string
-  name: string
+  /** 会话标题/简介（首轮提问自动生成） */
+  title: string
   last_used: number
-  /** 这个会话被成功调用的次数（每次成功 bind +1） */
+  /** 对话轮数 */
+  rounds?: number
+  /** 该会话累计 token 账（长期持久化） */
+  tokens_in?: number
+  tokens_out?: number
+  cached_tokens?: number
+  thinking_tokens?: number
+  retrieved_tokens?: number
+  /** 成功调用次数 */
   calls?: number
   /** 首次绑定时间（判断会话年龄，过老可能已失效） */
   created_at?: number

@@ -102,7 +102,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             if result_cid:
                 # 平台/模式保持握手时的绑定（传空 = 不改）
                 sessions.pool.bind(consumer, platform, model,
-                                   result_cid, result_url)
+                                   result_cid, result_url, count=False)
             sysapi.notify(platform, True)
             # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,

@@ -140,7 +140,7 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
             # 写回持久化池（存真实 URL，续接直跳）
             if result_cid:
                 sessions.pool.bind(consumer, platform, model,
-                                   result_cid, result_url)
+                                   result_cid, result_url, count=False)
             # 用量日志 + 总账（与 async 路径同一口径）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,
                               model=model,

@@ -307,6 +307,26 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
     except Exception:  # noqa: BLE001 - 统计失败不影响主流程
         pass
 
+    # 同步写回会话池：会话自带累计 token 账 + 轮数（与会话同寿，长期持久化）
+    # 首轮提问顺便生成会话标题（取问题前 20 字）
+    if ok:
+        try:
+            from tutor.sessions import pool
+            e = pool.get(consumer) or {}
+            pool.bind(
+                consumer, platform, model,
+                cid=e.get("cid", ""), url=e.get("url", ""),
+                title=e.get("title") or (prompt[:20].strip() if prompt else ""),
+                usage={
+                    "tokens_in": tokens_in, "tokens_out": tokens_out,
+                    "cached_tokens": cached, "thinking_tokens": thinking_tokens,
+                    "retrieved_tokens": retrieved_tokens, "rounds": 1,
+                },
+                count=False,  # 轮数/账只在这里累加（ask 路径的 bind 只写 cid/url）
+            )
+        except Exception:  # noqa: BLE001 - 会话账写失败不影响主流程
+            pass
+
     log_task(platform, "done" if ok else "error",
              tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached,
              duration_ms=duration_ms, consumer=consumer,

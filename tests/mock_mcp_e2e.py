@@ -193,8 +193,11 @@ async def mcp_flow() -> None:
             mine = [x for x in sp if x.get("consumer") == token]
             s1 = mine[0]
             assert s1.get("cid") and s1.get("url"), f"会话没填: {s1}"
-            assert s1["calls"] >= 2, s1
-            print("⑧ 会话续接 ✓ cid:", s1["cid"], "calls:", s1["calls"])
+            assert s1["rounds"] >= 2, f"会话轮数应 ≥2: {s1}"
+            assert s1["tokens_in"] > 0 and s1["tokens_out"] > 0, f"会话累计账为空: {s1}"
+            assert s1["title"], f"会话标题没生成: {s1}"
+            print(f"⑧ 会话续接 ✓ cid={s1['cid']} rounds={s1['rounds']} "
+                  f"tokens={s1['tokens_in']}/{s1['tokens_out']} title={s1['title']!r}")
 
             # ---- 换 token = 换会话（新绑定，旧绑定保留）----
             h2 = txt(await s.call_tool("web2mcp_handshake",
