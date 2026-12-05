@@ -63,12 +63,13 @@
 
 | 字符 | 我们的系数 | 官方/实测参考 |
 |---|---|---|
-| 汉字 | 1.4 字/token（≈0.71 token/字） | DeepSeek 0.6、Qwen 1.5 字/token |
-| 英文/标点/数字/空格 | 3.0 字/token（≈0.33 token/字） | DeepSeek 0.3、Qwen 4 字/token、DEV 实测 5.15 |
+| 汉字 | 1 字 = 1 token（1.0） | DeepSeek 0.6、Qwen 1.5 字/token |
+| 英文/标点/数字/空格 | 2 字 = 1 token（0.5） | DeepSeek 0.3、Qwen 4 字/token、DEV 实测 5.15 |
 
 **为什么高估**：system prompt / 工具定义 / 消息封装 / 标点与词合并等开销
 我们拿不到，只按正文估会系统性偏低。取「每 token 字符数偏小」的一侧，
-宁可多算不可漏算（来源：DeepSeek API Docs / Qwen Cloud / DEV 社区实测，2026-12 查证）。
+宁可多算不可漏算。系数凑整往上（汉字 1:1、其余 2:1），比官方高估 60%+。
+（来源：DeepSeek API Docs / Qwen Cloud / DEV 社区实测，2026-12 查证）
 
 ## 展开口径
 

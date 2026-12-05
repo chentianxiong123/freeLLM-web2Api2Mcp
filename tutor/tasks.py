@@ -156,15 +156,17 @@ def _log_task(tid: str, platform: str, status: str,
 #   DEV 实测:      英文 5.15 字符/token, 简中 0.99~1.40 字符/token
 # 很多数据（system prompt / 工具定义 / 消息封装 / 标点合并）我们没拿到，
 # 所以取「每 token 字符数偏小」的一侧 = 高估 token 数，避免账偏低。
-CN_CHARS_PER_TOKEN = 1.4    # 汉字：1.4 字/token → 1 字≈0.71 token（官方0.6，略高估）
-EN_CHARS_PER_TOKEN = 3.0    # 英文/标点/数字/空格：3 字/token → 1 字≈0.33 token（官方0.25~0.3，略高估）
+# 凑整、进一步高估：每字符按 1 token / 0.5 token 算（比官方高 60%+）。
+# 我们拿不到 system prompt / 工具定义 / 消息封装 / 标点合并等开销，宁可多算。
+CN_CHARS_PER_TOKEN = 1.0    # 汉字：1 字 = 1 token（官方 0.6 → 高估 67%）
+EN_CHARS_PER_TOKEN = 2.0    # 英文/标点/数字/空格：2 字 = 1 token（官方 0.25~0.3 → 高估 67%+）
 
 
 def estimate_tokens(text: str) -> int:
     """估算 token 数（高估口径，宁可多算不可漏算）。
 
     网页版上游不回传 usage，我们只能按字符估。
-    中文 1.4 字/token、其余 3.0 字/token，比 DeepSeek/Qwen 官方值略偏高估，
+    汉字 1 字=1 token、其余 2 字=1 token，比 DeepSeek/Qwen 官方值高估 60%+，
     因为 system prompt / 消息封装 / 标点合并等开销我们拿不到。
     适合看趋势和做账，不当真实额度。
     """
