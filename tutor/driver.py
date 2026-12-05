@@ -297,26 +297,34 @@ class WebDriver:
     def get_thinking(self) -> str:
         """抓思考区文本（OpenAI `completion_tokens_details.reasoning_tokens`）。
 
-        思考区默认折叠时先展开再读（折叠元素的 inner_text 为空）。
-        取最后一条思考区（最新一轮的回答）。
+        两种形态：
+        ① 思考内容就在 `thinking_selector` 里（秘塔：div.reasoning）
+        ② `thinking_body_selector` 另指内容容器，需先点 toggle 展开
         """
         if not self.p.thinking_selector:
             return ""
         try:
+            toggle_sel = self.p.thinking_toggle_selector or ""
+            body_sel = self.p.thinking_body_selector or ""
+            # 秘塔形态：思考内容容器折叠时不在 DOM 里，先点页面级 toggle
+            if toggle_sel and not body_sel:
+                tg = self.page.locator(toggle_sel).last
+                if tg.count() and tg.is_visible():
+                    if self.page.locator(self.p.thinking_selector).count() == 0:
+                        tg.click()
+                        self.page.wait_for_timeout(300)
             boxes = self.page.locator(self.p.thinking_selector)
             if boxes.count() == 0:
                 return ""
             box = boxes.last
-            body_sel = self.p.thinking_body_selector or ""
-            if self.p.thinking_toggle_selector and body_sel:
+            if body_sel and toggle_sel:
                 body = box.locator(body_sel).first
                 if body.count() and not body.is_visible():
-                    toggle = box.locator(self.p.thinking_toggle_selector).first
-                    if toggle.count():
-                        toggle.click()
+                    tg = box.locator(toggle_sel).first
+                    if tg.count():
+                        tg.click()
                         self.page.wait_for_timeout(200)
-            sel = body_sel or self.p.thinking_selector
-            loc = box.locator(sel).first if body_sel else box
+            loc = box.locator(body_sel).first if body_sel else box
             if loc.count() == 0:
                 return ""
             return self._normalize(loc.inner_text())
