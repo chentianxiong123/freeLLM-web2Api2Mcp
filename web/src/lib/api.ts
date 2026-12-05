@@ -170,8 +170,6 @@ export const api = {
   importState: () => j<{ ok: boolean; count: number }>('/api/state/import', { method: 'POST' }),
   // 管理控制台
   sessions: () => j<Session[]>('/api/sessions'),
-  sessionBind: (s: { consumer: string; platform?: string; model?: string; cid?: string; url?: string; name?: string }) =>
-    j<Session>('/api/sessions/bind', json(s)),
   sessionUnbind: (consumer: string) =>
     j<{ ok: boolean; cleared: number }>('/api/sessions/unbind', json({ consumer })),
   /** 在浏览器里后台打开该会话（立即返回，不阻塞） */

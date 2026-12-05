@@ -21,6 +21,7 @@ import re
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -90,8 +91,17 @@ def _platform(url: str, name: str) -> dict:
 
 def _platforms() -> dict:
     """两个独立 mock 站：不同端口 = 不同 origin（cookie/localStorage 隔离）。"""
+    a = _platform(f"http://127.0.0.1:{PORT_A}/ds/", "Mock站A")
+    # Q1（用户定 A）：同平台不同模式也算同一供应商，必须串行。
+    # 给 site-a 配两个模式，两个 token 各绑一个模式来验证。
+    a["models"] = {
+        "list": ["深度思考", "智能搜索"],
+        "default": "深度思考",
+        "selector": ".mode-btn:has-text('{model}')",
+        "meta": {},
+    }
     return {
-        "site-a": _platform(f"http://127.0.0.1:{PORT_A}/ds/", "Mock站A"),
+        "site-a": a,
         "site-b": _platform(f"http://127.0.0.1:{PORT_B}/ds/", "Mock站B"),
     }
 
@@ -109,13 +119,14 @@ async def run() -> None:
             await s.initialize()
 
             # ---------- 准备 token：两个绑 site-a，一个绑 site-b ----------
-            tA = await _handshake(s, "site-a")
-            tA2 = await _handshake(s, "site-a")   # 同平台第二个会话
+            tA = await _handshake(s, "site-a", "深度思考")
+            tA2 = await _handshake(s, "site-a", "智能搜索")   # 同平台【不同模式】
             tB = await _handshake(s, "site-b")
-            print("① 三个 token:", tA, "|", tA2, "|", tB, "（前两个同平台）")
+            print("① 三个 token:", tA, "|", tA2, "|", tB,
+                  "（前两个同平台不同模式）")
 
-            # ========== 场景 1：同平台【两个不同会话】并发 → 必须串行 ==========
-            # 这是核心不变量：同一供应商内，不管几个会话，都不能并发
+            # ========== 场景 1：同平台【不同模式、不同会话】并发 → 必须串行 ==========
+            # 用户定：同一供应商内不管几个会话、几个模式，都绝不能并发。
             r1, r2 = await asyncio.gather(
                 s.call_tool("webchat", {"prompt": "同站不同会话甲", "token": tA}),
                 s.call_tool("webchat", {"prompt": "同站不同会话乙", "token": tA2}),
@@ -206,7 +217,45 @@ async def run() -> None:
             assert len(keys) == 1, f"站A 应只有一个 history key: {usage.get('history')}"
             print(f"⑥ 同站 3 轮并发 → 仍串行且记账归一个 key ✓ ({keys[0]})")
 
-    print("\n✅ 并发全链路通过：同平台串行 / 跨平台并发 / 多站并存互不干扰 / 记账不串")
+            # ========== 场景 6：改绑已删 / token 可见 / 解绑可用 ==========
+            # 用户定：一个 token = 一个上游会话，定死；管理台只读可查、可解绑，不能改绑
+            sessions = json.loads(urllib.request.urlopen(
+                f"{BASE}/api/sessions", timeout=10).read().decode())
+            tokens_visible = {x["consumer"] for x in sessions}
+            assert tA in tokens_visible and tA2 in tokens_visible and tB in tokens_visible, \
+                f"管理台必须能看到所有 token: {tokens_visible}"
+            print("⑦ token 后台可见 ✓")
+
+            # 改绑端点必须已删除（404）
+            try:
+                urllib.request.urlopen(
+                    urllib.request.Request(f"{BASE}/api/sessions/bind",
+                        data=json.dumps({"consumer": tA, "platform": "site-b"}).encode(),
+                        headers={"Content-Type": "application/json"}),
+                    timeout=10)
+                raise AssertionError("改绑端点 /api/sessions/bind 应已删除")
+            except urllib.error.HTTPError as e:
+                # 405 = 路径存在但不支持 POST（GET /api/sessions 同路径）；
+                # 404 = 路径完全不存在。两者都说明改绑不可用。
+                assert e.code in (404, 405), f"改绑端点应不可用，实际 {e.code}"
+            print("⑧ 改绑端点已删（不可用）✓")
+
+            # 解绑可用（用一个独立 token，不影响前面的会话）
+            tTemp = await _handshake(s, "site-a", "深度思考")
+            before = {x["consumer"] for x in json.loads(urllib.request.urlopen(
+                f"{BASE}/api/sessions", timeout=10).read().decode())}
+            assert tTemp in before
+            urllib.request.urlopen(
+                urllib.request.Request(f"{BASE}/api/sessions/unbind",
+                    data=json.dumps({"consumer": tTemp}).encode(),
+                    headers={"Content-Type": "application/json"}),
+                timeout=10)
+            after = {x["consumer"] for x in json.loads(urllib.request.urlopen(
+                f"{BASE}/api/sessions", timeout=10).read().decode())}
+            assert tTemp not in after, "解绑后 token 应该从池里消失"
+            print("⑨ 解绑可用 ✓（绑定消失，其他 token 不受影响）")
+
+    print("\n✅ 并发全链路通过：同平台串行 / 跨平台并发 / 多站并存 / 记账不串 / 只读可解绑")
 
 
 def main() -> int:

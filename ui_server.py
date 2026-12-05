@@ -635,15 +635,6 @@ def api_check_all() -> dict:
 # ---------------------------------------------------------------------------
 
 
-class SessionBindReq(BaseModel):
-    consumer: str
-    platform: str = ""
-    model: str = ""
-    cid: str = ""
-    url: str = ""
-    name: str = ""
-
-
 class SessionReq(BaseModel):
     consumer: str
 
@@ -663,15 +654,6 @@ def _spawn_open(url: str, platform: str) -> None:
 def api_sessions() -> list[dict]:
     """会话池列表（管理面板）。"""
     return sessions.pool.list()
-
-
-@app.post("/api/sessions/bind")
-def api_session_bind(req: SessionBindReq) -> dict:
-    """绑定/覆盖一个会话（一个 token = 一个上游会话）。"""
-    if not req.cid and not req.url:
-        raise ValueError("cid 或 url 至少一个")
-    return sessions.pool.bind(req.consumer, req.platform, req.model,
-                             req.cid, req.url, name=req.name, count=False)
 
 
 @app.post("/api/sessions/unbind")
