@@ -264,8 +264,7 @@
   "models": {
    "list": [
     "简洁",
-    "深入",
-    "深度研究"
+    "深入"
    ],
    "default": "深入",
    "selector": "[class*='meta-model-tab' i] button:has-text('{model}')",
@@ -277,10 +276,6 @@
     "深入": {
      "desc": "平衡，默认模式",
      "speed": "medium"
-    },
-    "深度研究": {
-     "desc": "非常慢（能出结果，但生成图片、耗时极长），仅深度分析时用，不建议日常",
-     "speed": "slow"
     }
    }
   }
