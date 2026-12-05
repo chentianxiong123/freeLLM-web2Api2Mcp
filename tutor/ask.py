@@ -147,7 +147,8 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
                               duration_ms=int((time.time() - t0) * 1000),
                               thinking=thinking, sources=sources)
             return {"answer": answer, "conversation_id": result_cid,
-                    "platform": platform}
+                    "platform": platform, "model": model,
+                    "thinking": thinking, "sources": sources}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台（降风控）
             scheduler.on_error(platform)
             # 失败也算输入：上游确实被问了，输出为 0

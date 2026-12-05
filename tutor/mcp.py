@@ -49,6 +49,7 @@ Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘�
 - `list_web_llms()`  列出已启用的上游（平台 + 说明 + 模式），无需 token
 - `web2mcp_handshake(platform, model)` **只在开始时调一次**，选定上游并拿 token
 - `webchat(prompt, token)` 提问，token 决定用哪个上游
+- `webchat_detailed(prompt, token)` 同 webchat，但 JSON 结构化返回思考区/引用来源（一般用不到）
 
 ## 上游绑定
 握手时选定的**平台和模式会定死**，之后每次 webchat 都走同一个上游、同一个会话。
@@ -185,6 +186,41 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
 
     r = await ask_llm_async(platform, prompt, consumer=token, model=model)
     return r["answer"]
+
+
+@mcp.tool()
+async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
+    """同 webchat，但**结构化返回**：答案 + 思考区 + 引用来源 + 用量。
+
+    给需要「答案 + 出处」或想看 token 账的下游用；普通调用继续用 webchat。
+    token 复用规则同 webchat（不要每次握手）。
+
+    Returns:
+        JSON：{answer, thinking, sources:[{url,title,snippet,date}],
+               conversation_id, platform, model}
+    """
+    if not token:
+        return NEED_TOKEN
+
+    from tutor.sessions import pool
+    from tutor.scheduler import scheduler
+
+    platform, model = pool.binding(token)
+    if not platform:
+        return json.dumps({"error": "token 没有绑定，请重新握手"}, ensure_ascii=False)
+    if scheduler.cooldown.is_cooling(platform):
+        remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
+        return json.dumps({"error": f"上游冷却中，剩约{int(remain)}秒"}, ensure_ascii=False)
+
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model)
+    return json.dumps({
+        "answer": r["answer"],
+        "thinking": r.get("thinking", ""),
+        "sources": r.get("sources", []),
+        "conversation_id": r.get("conversation_id", ""),
+        "platform": r.get("platform", ""),
+        "model": r.get("model", ""),
+    }, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()

@@ -111,6 +111,8 @@ async def mcp_flow() -> None:
             tools = await s.list_tools()
             names = {t.name for t in tools.tools}
             assert "webchat" in names, f"webchat 工具缺失: {names}"
+            assert "webchat_detailed" in names, f"webchat_detailed 工具缺失: {names}"
+            assert "web_search" not in names, f"web_search 应已删除: {names}"
             assert "web_search" not in names, f"web_search 应已删除: {names}"
             assert "web_research" not in names, f"web_research 应已删除: {names}"
             print("① 工具:", sorted(names))
@@ -169,6 +171,16 @@ async def mcp_flow() -> None:
             assert "mock回答：苹果是什么" in a1, f"第一轮回答不对: {a1!r}"
             assert "[模式：深度思考]" in a1, f"应带模式标签: {a1!r}"
             print("⑥ 第一轮:", a1[:60])
+
+            # ---- 结构化接口：webchat_detailed 返回答案 + 思考 + 来源 ----
+            det = json.loads(txt(await s.call_tool(
+                "webchat_detailed", {"prompt": "结构化测试", "token": token})))
+            assert det["answer"] and det["thinking"] and det["sources"], det
+            assert det["platform"] == "deepseek" and det["model"] == "深度思考", det
+            assert all(k in det["sources"][0] for k in
+                       ("url", "title", "snippet", "date")), det["sources"][:1]
+            print(f"⑥b 结构化接口 ✓ thinking={len(det['thinking'])}字 "
+                  f"sources={len(det['sources'])}条")
 
             # ---- 第二轮：续接同一会话 ----
             a2 = txt(await s.call_tool("webchat",

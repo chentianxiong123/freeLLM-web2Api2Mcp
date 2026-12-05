@@ -110,7 +110,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                               duration_ms=int((time.time() - t0) * 1000),
                               thinking=thinking, sources=sources)
             return {"answer": answer, "conversation_id": result_cid,
-                    "platform": platform}
+                    "platform": platform, "model": model,
+                    "thinking": thinking, "sources": sources}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)
