@@ -7,11 +7,30 @@
 
 | 场景 | 行为 | 怎么保证 |
 |---|---|---|
-| 同一平台并发 | **串行**（排队，一次一个） | `hub.lock(platform)` / `scheduler.lock(platform)` |
-| 不同平台并发 | **真并发**（各跑各的） | 锁是 per-platform，互不互斥 |
+| **同一平台，**任意多个会话（token） | **串行**（排队，一次一个） | `hub.lock(platform)` / `scheduler.lock(platform)`，锁 key 是**平台**不是 token |
+| 不同平台 | **真并发**（各跑各的） | 锁是 per-platform，互不互斥 |
 | 多站并存 | 互不干扰 | 每站独立端口 = 独立 origin（cookie/localStorage 隔离） |
 
 一个常驻 Chrome，每个平台一个 tab（`BrowserHub._pages[platform]`）。
+
+### ⚠️ 核心不变量：锁的 key 是「平台」，不是「会话」
+
+```python
+# 同一平台，不管几个 token / 几段会话，拿的都是同一把锁：
+async with hub.lock(platform):     # platform = "site-a"
+    ...
+```
+
+所以：
+- **同一供应商里绝不会有两个会话并发** —— 哪怕这两个会话是两个不同 token、
+  两个不同 cid、两段完全独立的对话历史。它们拿的是同一把 `hub.lock("site-a")`。
+- **不同供应商之间可以并发** —— `site-a` 和 `site-b` 是两把不同的锁。
+
+**不要把它改成按 token / cid 加锁。** 那样同一平台的多个会话就会并发打同一个账号，
+直接触发风控。这条是硬规则。
+
+实测（场景 ②）：同平台绑两个不同 token（`tA`/`tA2`），同时发两个 webchat，
+mock 站记录的并发峰值仍是 1，两个请求区间完全不重叠。
 
 ## 怎么证明的（不是靠猜）
 

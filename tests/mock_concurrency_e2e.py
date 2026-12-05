@@ -108,30 +108,45 @@ async def run() -> None:
         async with ClientSession(r, w) as s:
             await s.initialize()
 
-            # ---------- 准备两个 token，各绑一个站 ----------
+            # ---------- 准备 token：两个绑 site-a，一个绑 site-b ----------
             tA = await _handshake(s, "site-a")
+            tA2 = await _handshake(s, "site-a")   # 同平台第二个会话
             tB = await _handshake(s, "site-b")
-            print("① 两个 token:", tA, "|", tB)
+            print("① 三个 token:", tA, "|", tA2, "|", tB, "（前两个同平台）")
 
-            # ========== 场景 1：同平台并发 → 必须串行 ==========
-            # 同一个 token 连发两个并发请求（同一个站）
+            # ========== 场景 1：同平台【两个不同会话】并发 → 必须串行 ==========
+            # 这是核心不变量：同一供应商内，不管几个会话，都不能并发
             r1, r2 = await asyncio.gather(
-                s.call_tool("webchat", {"prompt": "同站并发甲", "token": tA}),
-                s.call_tool("webchat", {"prompt": "同站并发乙", "token": tA}),
+                s.call_tool("webchat", {"prompt": "同站不同会话甲", "token": tA}),
+                s.call_tool("webchat", {"prompt": "同站不同会话乙", "token": tA2}),
                 return_exceptions=True,
             )
             for r in (r1, r2):
-                assert not isinstance(r, Exception), f"同站并发失败: {r}"
+                assert not isinstance(r, Exception), f"同站不同会话并发失败: {r}"
             st = stats(PORT_A)
             assert st["max_concurrent"] == 1, \
-                f"同平台应串行（max_concurrent=1），实际 {st['max_concurrent']}: {st}"
-            reqs = [h for h in st["history"] if h["q"] in ("同站并发甲", "同站并发乙")]
+                f"同平台【不同会话】也必须串行（max_concurrent=1），实际 {st['max_concurrent']}: {st}"
+            reqs = [h for h in st["history"]
+                    if h["q"] in ("同站不同会话甲", "同站不同会话乙")]
             assert len(reqs) == 2, reqs
             reqs.sort(key=lambda x: x["start"])
             assert reqs[0]["end"] <= reqs[1]["start"] + 0.01, \
-                f"同平台请求区间重叠了（=并发）: {reqs}"
-            print(f"② 同平台并发 → 串行 ✓ (max_concurrent={st['max_concurrent']}, "
-                  f"区间不重叠)")
+                f"同平台不同会话的请求区间重叠了（=并发）: {reqs}"
+            print(f"② 同平台【两个不同会话】并发 → 串行 ✓ "
+                  f"(max_concurrent={st['max_concurrent']}, 区间不重叠)")
+
+            # ========== 场景 1b：同一会话连发两个 → 也必须串行 ==========
+            r1, r2 = await asyncio.gather(
+                s.call_tool("webchat", {"prompt": "同会话甲", "token": tA}),
+                s.call_tool("webchat", {"prompt": "同会话乙", "token": tA}),
+                return_exceptions=True,
+            )
+            for r in (r1, r2):
+                assert not isinstance(r, Exception), f"同会话并发失败: {r}"
+            st = stats(PORT_A)
+            assert st["max_concurrent"] == 1, \
+                f"同一会话连发也必须串行，实际 {st['max_concurrent']}"
+            print("②b 同一会话连发 → 串行 ✓")
 
             # ========== 场景 2：跨平台并发 → 必须真并发 ==========
             # 两个 token 各绑一个站，同时提问
