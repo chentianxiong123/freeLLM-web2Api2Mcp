@@ -115,7 +115,7 @@ class AsyncWebDriver:
         await box.click()
 
     async def set_model(self, model: str | None) -> None:
-        """切换平台模型/模式（秘塔：简洁/深入/深度研究；无配置则跳过）。"""
+        """切换平台模型/模式（秘塔：简洁/深入；无配置则跳过）。"""
         if not model:
             return
         models = self.p.models

@@ -57,7 +57,7 @@ class Provider:
     logged_in_selector: str = ""
     logged_out_selector: str = ""
     answer_selector: str = ""
-    models: dict = field(default_factory=dict)  # 模型/模式列表+切换（如秘塔 简洁/深入/深度研究）
+    models: dict = field(default_factory=dict)  # 模型/模式列表+切换（如秘塔 简洁/深入）
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -254,8 +254,9 @@ DEFAULT_SETTINGS = {
 # 服务模式默认绑定（下游暴露：search 搜索 / research 研究；用户后台可改，可都绑同一上游模式）
 DEFAULT_SERVICES = {
     # 服务 → 候选池（多对多：一个服务可由多个平台轮流承担，路由交给 scheduler）
+    # 不用长思考模式（秘塔「深入」已删）：思考期落在 stable 兜底上会误判完成
     "search":   {"pool": [{"platform": "metaso", "model": "简洁",   "timeout": 90}]},
-    "research": {"pool": [{"platform": "metaso", "model": "深度研究", "timeout": 300}]},
+    "research": {"pool": [{"platform": "metaso", "model": "深入",   "timeout": 300}]},
 }
 ALLOWED_BROWSERS = ("chrome", "msedge", "chromium")
 ALLOWED_MODES = ("persistent", "cdp")

@@ -34,7 +34,7 @@ Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「服务」调�
 ## 工具
 - `web2mcp_handshake()`  握手：拿专属 token（对话开始时调一次）
 - `web_search(query, token)`  搜索服务：取事实/资料，快（默认绑秘塔「简洁」，~25s）
-- `web_research(topic, token)` 研究服务：深度分析报告，慢（默认绑秘塔「深度研究」，可出万字报告）
+- `web_research(topic, token)` 研究服务：深度分析报告，慢（默认绑秘塔「深入」，可出万字报告）
 - `ask_web_llm(platform, prompt, token, model)` 平台级：显式指定平台/模式（高级/调试用）
 - `list_web_llms()` 列平台状态（无需 token）
 
@@ -151,7 +151,7 @@ async def ask_web_llm(
         prompt: 提问内容。
         token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
         conversation_id: 续聊会话 id（可空=由 token 自动续接）。
-        model: 平台模型/模式（如秘塔 简洁/深入/深度研究），可空=平台默认。
+        model: 平台模型/模式（如秘塔 简洁/深入），可空=平台默认。
 
     Returns:
         模型回答文本。
