@@ -149,14 +149,24 @@ def _log_task(tid: str, platform: str, status: str,
 
 # ---- token 估算系数（老分支口径，不改）----
 # 中文 ~1.65 字符/token，英文 ~3.5 字符/token（Qwen tokenizer 经验值）
-CN_CHARS_PER_TOKEN = 1.65
-EN_CHARS_PER_TOKEN = 3.5
+# token 估算系数——按「宁可高估」选公认值偏保守的一侧。
+# 依据（2026-12 网上查证）：
+#   DeepSeek 官方: 1 英文字符≈0.3 token, 1 汉字≈0.6 token
+#   Qwen 官方:     1 token≈4 英文字符 或 1.5 汉字
+#   DEV 实测:      英文 5.15 字符/token, 简中 0.99~1.40 字符/token
+# 很多数据（system prompt / 工具定义 / 消息封装 / 标点合并）我们没拿到，
+# 所以取「每 token 字符数偏小」的一侧 = 高估 token 数，避免账偏低。
+CN_CHARS_PER_TOKEN = 1.4    # 汉字：1.4 字/token → 1 字≈0.71 token（官方0.6，略高估）
+EN_CHARS_PER_TOKEN = 3.0    # 英文/标点/数字/空格：3 字/token → 1 字≈0.33 token（官方0.25~0.3，略高估）
 
 
 def estimate_tokens(text: str) -> int:
-    """粗略估算 token 数（老分支口径：中文 1.65 字符/token，英文 3.5 字符/token）。
+    """估算 token 数（高估口径，宁可多算不可漏算）。
 
-    秘塔不返回 usage，我们只能自己估。适合看趋势，不当真实额度。
+    网页版上游不回传 usage，我们只能按字符估。
+    中文 1.4 字/token、其余 3.0 字/token，比 DeepSeek/Qwen 官方值略偏高估，
+    因为 system prompt / 消息封装 / 标点合并等开销我们拿不到。
+    适合看趋势和做账，不当真实额度。
     """
     if not text:
         return 0
