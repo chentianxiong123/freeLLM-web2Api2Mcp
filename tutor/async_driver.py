@@ -26,6 +26,22 @@ from tutor.driver import (
 
 POLL = 2.0  # wait_answer 轮询间隔（秒）
 
+# ---- 全局输入锁（跨页面的鼠标/键盘是浏览器全局状态）----
+# CDP `Input.dispatchMouseEvent` 走的是**浏览器级**输入管道：
+#   ① 鼠标位置是全局的 → 两个页面同时发会互相覆盖
+#   ② 后台 tab 的输入事件会被挂起（实测轨迹段从 0.2s 拖到 12.6s）
+# 所以：模拟点击必须**全局串行**，且期间把目标页 bring_to_front。
+# 只锁「拟人点击」这一小段（~0.3s），其余（等回答/打字/抓思考区）照常并发。
+_input_lock: asyncio.Lock | None = None
+
+
+def _input_guard() -> asyncio.Lock:
+    """惰性创建 input 锁（避免 import 时绑定到别的 event loop）。"""
+    global _input_lock
+    if _input_lock is None:
+        _input_lock = asyncio.Lock()
+    return _input_lock
+
 
 class AsyncWebDriver:
     def __init__(self, page: Page, provider: Provider, headless: bool = False) -> None:
@@ -89,30 +105,40 @@ class AsyncWebDriver:
             pass
 
     async def _human_click(self, box: Locator) -> None:
-        """拟人点击：CDP 缓动+微抖轨迹（纯合成，不碰系统鼠标）。"""
-        try:
-            bb = await box.bounding_box()
-            if not bb:
-                await box.click()
-                return
-            tx = bb["x"] + bb["width"] / 2
-            ty = bb["y"] + bb["height"] / 2
-            cdp = await self.page.context.new_cdp_session(self.page)
-            x, y = tx + random.randint(-120, 120), ty + random.randint(-80, 80)
-            steps = random.randint(12, 22)
-            for i in range(1, steps + 1):
-                t = i / steps
-                ease = 1 - (1 - t) ** 3
-                cx = x + (tx - x) * ease + random.uniform(-1.5, 1.5)
-                cy = y + (ty - y) * ease + random.uniform(-1.5, 1.5)
+        """拟人点击：CDP 缓动+微抖轨迹（纯合成，不碰系统鼠标）。
+
+        **必须全局串行**：CDP 输入走浏览器级管道，鼠标位置是全局状态，
+        且后台 tab 的输入事件会被挂起。所以：
+          ① 拿全局 input 锁（跨平台也只有一把）
+          ② 把目标页 bring_to_front（否则自己的输入事件也会被挂起）
+          ③ 发完轨迹再普通点击
+        锁只覆盖这一小段（~0.3s），不影响跨平台并发。
+        """
+        async with _input_guard():
+            try:
+                await self.page.bring_to_front()
+                bb = await box.bounding_box()
+                if not bb:
+                    await box.click()
+                    return
+                tx = bb["x"] + bb["width"] / 2
+                ty = bb["y"] + bb["height"] / 2
+                cdp = await self.page.context.new_cdp_session(self.page)
+                x, y = tx + random.randint(-120, 120), ty + random.randint(-80, 80)
+                steps = random.randint(12, 22)
+                for i in range(1, steps + 1):
+                    t = i / steps
+                    ease = 1 - (1 - t) ** 3
+                    cx = x + (tx - x) * ease + random.uniform(-1.5, 1.5)
+                    cy = y + (ty - y) * ease + random.uniform(-1.5, 1.5)
+                    await cdp.send("Input.dispatchMouseEvent", {
+                        "type": "mouseMoved", "x": cx, "y": cy})
+                    await asyncio.sleep(random.uniform(0.008, 0.02))
                 await cdp.send("Input.dispatchMouseEvent", {
-                    "type": "mouseMoved", "x": cx, "y": cy})
-                await asyncio.sleep(random.uniform(0.008, 0.02))
-            await cdp.send("Input.dispatchMouseEvent", {
-                "type": "mouseMoved", "x": tx, "y": ty})
-        except Exception:  # noqa: BLE001 - 轨迹失败回退普通点击
-            pass
-        await box.click()
+                    "type": "mouseMoved", "x": tx, "y": ty})
+            except Exception:  # noqa: BLE001 - 轨迹失败回退普通点击
+                pass
+            await box.click()
 
     async def set_model(self, model: str | None) -> None:
         """切换平台模型/模式（秘塔：简洁/深入；无配置则跳过）。"""

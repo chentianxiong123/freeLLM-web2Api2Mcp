@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import random
 import re
+import threading
 import time
 
 from playwright.sync_api import Locator, Page
@@ -28,6 +29,9 @@ CAPTCHA_SELECTORS = (
     "text=请完成验证",
 )
 CAPTCHA_WAIT = 60  # 检测到验证码后额外等待秒数（供人工处理）
+
+# 全局 input 锁：CDP 鼠标是浏览器级全局状态（详见 _human_click 注释）
+_input_lock = threading.Lock()
 
 
 class CaptchaError(RuntimeError):
@@ -102,30 +106,36 @@ class WebDriver:
         """拟人点击：先用 CDP 插一串带缓动+微抖的 mousemove 轨迹，再点。
 
         纯合成事件（注入页面，不碰系统鼠标），不干扰用户操作。
+
+        **必须全局串行**：CDP 输入走浏览器级管道，鼠标位置是全局状态，
+        且后台 tab 的输入事件会被挂起（实测轨迹段从 0.2s 拖到 12.6s）。
+        锁只覆盖这一小段（~0.3s），不影响跨平台并发。
         """
-        try:
-            bb = box.bounding_box()
-            if not bb:
-                box.click()
-                return
-            tx = bb["x"] + bb["width"] / 2
-            ty = bb["y"] + bb["height"] / 2
-            cdp = self.page.context.new_cdp_session(self.page)
-            x, y = tx + random.randint(-120, 120), ty + random.randint(-80, 80)
-            steps = random.randint(12, 22)
-            for i in range(1, steps + 1):
-                t = i / steps
-                ease = 1 - (1 - t) ** 3  # ease-out cubic
-                cx = x + (tx - x) * ease + random.uniform(-1.5, 1.5)
-                cy = y + (ty - y) * ease + random.uniform(-1.5, 1.5)
+        with _input_lock:
+            try:
+                self.page.bring_to_front()
+                bb = box.bounding_box()
+                if not bb:
+                    box.click()
+                    return
+                tx = bb["x"] + bb["width"] / 2
+                ty = bb["y"] + bb["height"] / 2
+                cdp = self.page.context.new_cdp_session(self.page)
+                x, y = tx + random.randint(-120, 120), ty + random.randint(-80, 80)
+                steps = random.randint(12, 22)
+                for i in range(1, steps + 1):
+                    t = i / steps
+                    ease = 1 - (1 - t) ** 3  # ease-out cubic
+                    cx = x + (tx - x) * ease + random.uniform(-1.5, 1.5)
+                    cy = y + (ty - y) * ease + random.uniform(-1.5, 1.5)
+                    cdp.send("Input.dispatchMouseEvent", {
+                        "type": "mouseMoved", "x": cx, "y": cy})
+                    time.sleep(random.uniform(0.008, 0.02))
                 cdp.send("Input.dispatchMouseEvent", {
-                    "type": "mouseMoved", "x": cx, "y": cy})
-                time.sleep(random.uniform(0.008, 0.02))
-            cdp.send("Input.dispatchMouseEvent", {
-                "type": "mouseMoved", "x": tx, "y": ty})
-        except Exception:  # noqa: BLE001 - 轨迹失败回退普通点击
-            pass
-        box.click()
+                    "type": "mouseMoved", "x": tx, "y": ty})
+            except Exception:  # noqa: BLE001 - 轨迹失败回退普通点击
+                pass
+            box.click()
 
     def send(self, text: str) -> None:
         """填框并发送（有发送按钮则点，否则回车）。短文本逐字符（拟人），长文本 fill。"""

@@ -19,19 +19,25 @@ from tutor.config import get_interval, get_provider
 from tutor.hub import BrowserHub
 from tutor.scheduler import scheduler
 
-_rate_lock = asyncio.Lock()
-_last_call: list[float] = [0.0]
+# 限速：**按平台**（不同平台 = 不同账号，风控独立）。
+# 全局限速会让不同平台互相拖累：A 睡限速时 B 拿不到锁，
+# 而且 B 的等待量按 A 的上次调用算 → 两平台启动被拉开 2 倍间隔。
+_rate_locks: dict[str, asyncio.Lock] = {}
+_rate_last: dict[str, float] = {}
 
 
-async def _rate_limit_async() -> None:
-    """提问前随机间隔（async 版）。"""
+async def _rate_limit_async(platform: str) -> None:
+    """提问前的随机间隔（async 版，按平台独立）。"""
     lo, hi = get_interval()
-    async with _rate_lock:
+    lock = _rate_locks.get(platform)
+    if lock is None:
+        lock = _rate_locks[platform] = asyncio.Lock()
+    async with lock:
         now = time.monotonic()
-        wait = random.uniform(lo, hi) - (now - _last_call[0])
+        wait = random.uniform(lo, hi) - (now - _rate_last.get(platform, 0.0))
         if wait > 0:
             await asyncio.sleep(wait)
-        _last_call[0] = time.monotonic()
+        _rate_last[platform] = time.monotonic()
 
 
 async def _open_ready_async(page, provider) -> None:
@@ -67,7 +73,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     # 平台锁：同域名严禁并发，跨域名不互斥
     async with hub.lock(platform):
         try:
-            await _rate_limit_async()
+            await _rate_limit_async(platform)
             provider = get_provider(platform)
             page = await hub.ensure_page(platform)
 

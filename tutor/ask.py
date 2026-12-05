@@ -14,20 +14,24 @@ from tutor import sessions, tasks
 
 STATE_FILE = DATA_DIR / "state.json"
 
-# 风控：提问串行化 + 随机间隔（同一时间只发一个问题）
-_last_call = [0.0]
-_rate_lock = threading.Lock()
+# 风控：**按平台**（不同平台 = 不同账号，风控独立）。
+# 全局限速会让不同平台互相拖累（见 async_ask 同注释）。
+_rate_locks: dict[str, threading.Lock] = {}
+_rate_last: dict[str, float] = {}
 
 
-def _rate_limit() -> None:
-    """提问前随机等待，保证串行 + 间隔 uniform(min_interval, max_interval)。"""
+def _rate_limit(platform: str) -> None:
+    """提问前随机等待（按平台独立），保证同平台串行 + 间隔 uniform(min, max)。"""
     lo, hi = get_interval()
-    with _rate_lock:
+    lock = _rate_locks.get(platform)
+    if lock is None:
+        lock = _rate_locks[platform] = threading.Lock()
+    with lock:
         now = time.monotonic()
-        wait = random.uniform(lo, hi) - (now - _last_call[0])
+        wait = random.uniform(lo, hi) - (now - _rate_last.get(platform, 0.0))
         if wait > 0:
             time.sleep(wait)
-        _last_call[0] = time.monotonic()
+        _rate_last[platform] = time.monotonic()
 
 
 def _state() -> dict:
@@ -103,7 +107,7 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
     model = ""
     with scheduler.lock(platform):  # per-platform 串行（跨平台可并发）
         try:
-            _rate_limit()  # 风控：随机间隔
+            _rate_limit(platform)  # 风控：随机间隔（按平台）
             provider = get_provider(platform)
             bs = BrowserSession()
             with bs.session() as ctx:
