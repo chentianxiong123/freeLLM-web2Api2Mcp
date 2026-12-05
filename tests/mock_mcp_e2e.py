@@ -120,9 +120,26 @@ async def mcp_flow() -> None:
             items = json.loads(lst)
             keys = {i["key"] for i in items}
             assert {"deepseek", "deepseek-slow"} <= keys, items
+            # 只列已启用的：停用的不该出现
+            assert all("enabled" not in i for i in items), items
+            # desc 字段存在（内容由用户填，mock 里为空）
+            assert all("desc" in i for i in items), items
             dm = next(i for i in items if i["key"] == "deepseek")
             assert "深度思考" in dm["models"], dm
-            print("② 可选上游:", sorted(keys), "模式:", dm["models"])
+            print("② 可选上游(仅已启用):", sorted(keys), "模式:", dm["models"])
+
+            # ---- 停用的平台不该出现在列表里 ----
+            urllib.request.urlopen(urllib.request.Request(
+                f"{BASE}/api/enabled",
+                data=json.dumps({"platform": "deepseek-slow", "enabled": False}).encode(),
+                headers={"Content-Type": "application/json"}), timeout=10)
+            items2 = json.loads(txt(await s.call_tool("list_web_llms", {})))
+            assert "deepseek-slow" not in {i["key"] for i in items2}, items2
+            urllib.request.urlopen(urllib.request.Request(
+                f"{BASE}/api/enabled",
+                data=json.dumps({"platform": "deepseek-slow", "enabled": True}).encode(),
+                headers={"Content-Type": "application/json"}), timeout=10)
+            print("②b 停用平台不出现在列表 ✓")
 
             # ---- 握手：显式选平台+模式 ----
             h = txt(await s.call_tool("web2mcp_handshake",

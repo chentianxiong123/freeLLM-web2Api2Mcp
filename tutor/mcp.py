@@ -37,7 +37,7 @@ Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘�
 - ✅ 只有**换新对话窗口 / 明确要换上游 / token 丢失**时，才重新握手。
 
 ## 使用流程
-1. 先调 `list_web_llms()` 看有哪些上游可用（平台 + 各平台支持的模式）。
+1. 先调 `list_web_llms()` 看有哪些**已启用**的上游可选（平台 + 极简说明 + 模式）。
 2. 调 `web2mcp_handshake(platform="deepseek", model="")` **一次**，
    选定一个上游，拿回一个专属 token（model 可空 = 该平台默认模式）。
 3. 之后**所有** `webchat(prompt, token)` 都用这同一个 token。
@@ -46,7 +46,7 @@ Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘�
 （记得上下文，不新建）。
 
 ## 工具
-- `list_web_llms()`  列出可用上游（平台 + 模式列表），无需 token
+- `list_web_llms()`  列出已启用的上游（平台 + 说明 + 模式），无需 token
 - `web2mcp_handshake(platform, model)` **只在开始时调一次**，选定上游并拿 token
 - `webchat(prompt, token)` 提问，token 决定用哪个上游
 
@@ -90,7 +90,7 @@ async def web2mcp_handshake(
     重复握手 = 新 token = 新会话 = **上下文全丢**。
 
     Args:
-        platform: 平台 key（先调 list_web_llms() 看有哪些）。
+        platform: 平台 key（先调 list_web_llms() 看已启用有哪些）。
             选定后**定死**，之后每次 webchat 都走它。
         model: 该平台的模式（可选，空 = 平台默认）。
             模式也定死（有些平台会话中途不能切模式）。
@@ -189,21 +189,21 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
 
 @mcp.tool()
 async def list_web_llms(ctx: Context) -> str:
-    """列出全部可用上游（平台 + 各平台支持的模式 + 登录/启用状态）。
+    """列出**已启用**的上游（平台 + 极简说明 + 支持的模式）。
 
-    握手前先调这个，看有哪些平台、每个平台有哪些模式可选。
+    握手前先调这个，看有哪些上游可选。停用的平台不出现。
     """
     from tutor.hub import enabled_platforms
 
     providers = load_providers()
-    enabled = enabled_platforms()
     out = []
-    for k, p in providers.items():
+    for k in enabled_platforms():
+        p = providers[k]
         m = p.models or {}
         out.append({
             "key": k,
             "name": p.name or k,
-            "enabled": k in enabled,
+            "desc": p.desc,
             "models": list(m.get("list") or []),
             "default_model": m.get("default", ""),
         })

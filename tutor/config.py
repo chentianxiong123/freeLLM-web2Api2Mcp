@@ -34,6 +34,7 @@ class Provider:
 
     key: str = ""
     name: str = ""
+    desc: str = ""  # 极简能力说明，由用户在平台配置里自己填
     url: str = ""
     input_selector: str = ""
     pick_largest_input: bool = False
