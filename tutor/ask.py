@@ -42,19 +42,20 @@ def _save(s: dict) -> None:
 
 
 def list_llms() -> list[dict]:
-    """全部平台 + 登录态 + 验证态 + 启停开关。"""
+    """全部平台 + 登录态 + 验证态 + 启停开关 + 支持的模式。"""
     s = _state()
-    return [
-        {
+    out = []
+    for k, p in load_providers().items():
+        out.append({
             "key": k,
             "name": p.name,
             "url": p.url,
             "logged_in": bool(s["login"].get(k)),
             "verified": bool(s["verified"].get(k)),
             "enabled": bool(s["enabled"].get(k, True)),  # 默认全开
-        }
-        for k, p in load_providers().items()
-    ]
+            "models": list((p.models or {}).get("list") or []),
+        })
+    return out
 
 
 def set_enabled(platform: str, on: bool) -> dict:
@@ -85,11 +86,10 @@ def _enabled_map() -> dict[str, bool]:
 
 
 def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str = "") -> dict:
-    """向网页版大模型提问（调度核心）。
+    """向网页版大模型提问（同步路径）。
 
-    调度（tutor.scheduler）：
-    - 平台选择：auto 时加权轮换（排除冷却/禁用）
-    - 严格串行：一次一个（绝不并发）
+    - 平台由调用方指定（握手时下游已选定）；不自动换平台
+    - per-platform 锁：同平台串行，跨平台并发
     - 冷却：失败平台冷却（降风控）
     返回 {"answer", "conversation_id", "platform"}。
 
@@ -99,14 +99,9 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
         raise ValueError("prompt 不能为空")
     from tutor.scheduler import scheduler
 
-    # 平台级调用（/api/ask / ask_web_llm）用独立会话槽，不和搜索/研究混
-    session = f"raw:{platform}"
     t0 = time.time()
-
-    d = scheduler.route(consumer, platform, prompt, enabled=_enabled_map(), weights={})
-    platform = d.platform
-    cid = d.conversation_id or conversation_id
-    with scheduler.queue:  # 严格串行（绝不并发）
+    model = ""
+    with scheduler.lock(platform):  # per-platform 串行（跨平台可并发）
         try:
             _rate_limit()  # 风控：随机间隔
             provider = get_provider(platform)
@@ -118,13 +113,16 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
                 try:
                     drv = WebDriver(page, provider)
                     # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
-                    entry = sessions.pool.get(consumer, session)
-                    if entry and entry.get("url"):
+                    entry = sessions.pool.get(consumer) or {}
+                    model = entry.get("model", "")
+                    cid = entry.get("cid") or conversation_id
+                    if entry.get("url"):
                         drv.goto_session(entry["url"])
                     elif cid:
                         drv.resume(cid)
                     else:
                         drv.new_chat()
+                    drv.set_model(model)
                     drv.send(prompt)
                     answer = drv.wait_answer(prompt, timeout=90.0)
                     # 思考区（输出的一部分）+ 引用来源（输入的一部分）
@@ -137,10 +135,11 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
             scheduler.commit(platform)
             # 写回持久化池（存真实 URL，续接直跳）
             if result_cid:
-                sessions.pool.bind(consumer, session, result_cid, result_url,
-                                   platform=platform)
+                sessions.pool.bind(consumer, platform, model,
+                                   result_cid, result_url)
             # 用量日志 + 总账（与 async 路径同一口径）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,
+                              model=model,
                               duration_ms=int((time.time() - t0) * 1000),
                               thinking=thinking, sources=sources)
             return {"answer": answer, "conversation_id": result_cid,
@@ -149,6 +148,7 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
             scheduler.on_error(platform)
             # 失败也算输入：上游确实被问了，输出为 0
             tasks.record_call(platform, consumer, prompt, "", ok=False,
+                              model=model,
                               duration_ms=int((time.time() - t0) * 1000))
             raise
 

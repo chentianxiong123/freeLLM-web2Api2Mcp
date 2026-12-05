@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { api, type Platform, type PlatformModels, type ServiceEntry } from '@/lib/api'
+import { api, type Platform, type PlatformModels } from '@/lib/api'
 import {
   Dialog,
   DialogContent,
@@ -19,12 +19,6 @@ interface Props {
   refresh: () => void
 }
 
-/** 下游暴露的服务（搜索 / 研究），各有一个平台候选池 */
-const SERVICES: { kind: string; label: string }[] = [
-  { kind: 'search', label: '搜索' },
-  { kind: 'research', label: '研究' },
-]
-
 interface ModelRow {
   name: string
   desc: string
@@ -34,7 +28,6 @@ interface ModelRow {
 export default function PlatformDialog({ platform, open, onOpenChange, refresh }: Props) {
   const [rows, setRows] = useState<ModelRow[]>([])
   const [defaultModel, setDefaultModel] = useState('')
-  const [services, setServices] = useState<Record<string, ServiceEntry | undefined>>({})
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const [adding, setAdding] = useState(false)
@@ -44,16 +37,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
   const [err, setErr] = useState('')
 
   const key = platform?.key ?? ''
-
-  /** 拉服务候选池，只留本平台在各池里的条目（没有 = 不参与） */
-  const reloadServices = async () => {
-    const all = await api.services()
-    const out: Record<string, ServiceEntry | undefined> = {}
-    for (const k of Object.keys(all)) {
-      out[k] = (all[k].pool ?? []).find((p) => p.platform === key)
-    }
-    setServices(out)
-  }
 
   const load = async () => {
     if (!key) return
@@ -68,7 +51,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
       }))
       setRows(list)
       setDefaultModel(m.default || list[0]?.name || '')
-      await reloadServices()
     } catch (e) {
       setErr('加载失败：' + (e as Error).message)
     } finally {
@@ -121,8 +103,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
       setRenameText('')
       setMsg(`已重命名为「${nn}」`)
       refresh()
-      // 重命名可能改了服务引用，拉回来
-      await reloadServices()
     } catch (e) {
       setErr('重命名失败：' + (e as Error).message)
     } finally {
@@ -131,7 +111,7 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
   }
 
   const doDrop = async (name: string) => {
-    if (!confirm(`删除模式「${name}」？正被服务引用的会改到默认模式。`)) return
+    if (!confirm(`删除模式「${name}」？`)) return
     setBusy(true)
     setErr('')
     try {
@@ -141,7 +121,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
       if (defaultModel === name) setDefaultModel(next[0]?.name ?? '')
       setMsg(`已删除「${name}」`)
       refresh()
-      await reloadServices()
     } catch (e) {
       setErr('删除失败：' + (e as Error).message)
     } finally {
@@ -160,32 +139,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
     setNewName('')
     setAdding(false)
   }
-
-  /** 增/删本平台在某服务候选池中的席位：勾选=入池，取消=退池 */
-  const applyService = async (kind: string, on: boolean, model?: string, timeout?: number) => {
-    const cur = services[kind]
-    setBusy(true)
-    setErr('')
-    try {
-      await api.setService(
-        kind, key,
-        model ?? cur?.model ?? defaultModel,
-        timeout ?? cur?.timeout ?? 90,
-        on,
-      )
-      await load()
-      setMsg(on
-        ? `「${labelOf(kind)}」已加入本平台候选池`
-        : `「${labelOf(kind)}」已退出本平台候选池`)
-      refresh()
-    } catch (e) {
-      setErr('保存失败：' + (e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const labelOf = (kind: string) => SERVICES.find((m) => m.kind === kind)?.label ?? kind
 
   if (!platform) return null
 
@@ -219,6 +172,9 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
               <Plus className="h-3.5 w-3.5" /> 添加
             </Button>
           </div>
+          <p className="text-xs text-muted-foreground">
+            下游握手时选平台 + 模式，选完定死（有些平台会话中途不能切模式）。默认模式 = 握手不指定时用的那个。
+          </p>
 
           {rows.length === 0 && !busy && (
             <div className="rounded-md border border-dashed py-4 text-center text-xs text-muted-foreground">
@@ -229,7 +185,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
           <div className="space-y-1.5">
             {rows.map((r) => {
               const isDefault = defaultModel === r.name
-              const owners = SERVICES.filter((m) => services[m.kind]?.platform === key && services[m.kind]?.model === r.name)
               return (
                 <div key={r.name} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
                   {renaming === r.name ? (
@@ -270,9 +225,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
                             {r.speed}
                           </Badge>
                         )}
-                        {owners.map((o) => (
-                          <Badge key={o.kind} variant="default" className="shrink-0 text-[10px]">{o.label}</Badge>
-                        ))}
                       </div>
                       <Input
                         className="h-7 min-w-[140px] flex-1 text-xs"
@@ -323,57 +275,6 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
               <Button variant="ghost" size="sm" className="h-8" onClick={() => { setAdding(false); setNewName('') }}>取消</Button>
             </div>
           )}
-        </section>
-
-        {/* ---- 服务候选池 ---- */}
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold">服务候选池</h3>
-          <p className="text-xs text-muted-foreground">
-            下游暴露「搜索 / 研究」两个服务，各有一个平台候选池。勾选「参与」把本平台加入该服务候选池。
-          </p>
-          {SERVICES.map((m) => {
-            const cur = services[m.kind]
-            const joined = !!cur
-            return (
-              <div key={m.kind} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
-                <span className="w-12 text-sm font-medium">{m.label}</span>
-                <label className="flex items-center gap-1.5 text-sm">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4"
-                    checked={joined}
-                    disabled={busy}
-                    onChange={(e) => applyService(m.kind, e.target.checked)}
-                  />
-                  参与
-                </label>
-                {joined ? (
-                  <>
-                    <select
-                      className="h-8 rounded-md border border-input bg-transparent px-2 text-sm"
-                      value={cur?.model ?? ''}
-                      disabled={busy}
-                      onChange={(e) => applyService(m.kind, true, e.target.value)}
-                    >
-                      {rows.map((r) => (
-                        <option key={r.name} value={r.name}>{r.name}</option>
-                      ))}
-                    </select>
-                    <Input
-                      type="number"
-                      className="h-8 w-24"
-                      title="超时（秒）"
-                      value={cur?.timeout ?? 0}
-                      disabled={busy}
-                      onChange={(e) => applyService(m.kind, true, undefined, Number(e.target.value))}
-                    />
-                  </>
-                ) : (
-                  <span className="text-xs text-muted-foreground">本平台不参与该服务</span>
-                )}
-              </div>
-            )
-          })}
         </section>
       </DialogContent>
     </Dialog>

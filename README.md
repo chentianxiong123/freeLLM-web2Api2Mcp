@@ -33,8 +33,13 @@ tutor/                 原创核心层
 ├── config.py          平台配置 + 全局设置（浏览器/无头）
 ├── browser.py         系统浏览器复用 + 反指纹 + profile 会话锁
 ├── driver.py          Playwright 选择器驱动（提问/等回答/续聊/登录检测）
-├── ask.py             调用编排（单平台 / auto / 登录检测 / 状态持久化）
-├── mcp.py             MCP 工具（ask_web_llm / list_web_llms）
+├── async_driver.py    async 版驱动（常驻浏览器 Hub + per-platform 锁）
+├── async_ask.py       async 调用编排（MCP 主路径）
+├── ask.py             同步调用编排（后台任务 / Web 测试）
+├── sessions.py        持久会话池（token → 上游会话）
+├── scheduler.py       per-platform 锁 + 冷却
+├── tasks.py           用量记账（对齐 OpenAI 口径）+ 轮询任务
+├── mcp.py             MCP 工具（握手选上游 / webchat / list_web_llms）
 ├── login.py           登录窗口启动
 ├── login_worker.py    登录工作进程（弹系统 Chrome）
 └── lock.py            profile 会话锁
@@ -59,7 +64,14 @@ python3 -m venv venv
 1. 打开 Web 后台 `http://127.0.0.1:8787`
 2. 对要用的平台点「🔑 登录」→ 弹系统 Chrome → 人工登录 → 关窗
 3. 点「🔍 检测」确认已登录；「▶ 提问」测试（提示词让它搜东西）
-4. MCP 接入：`ask_web_llm(platform="deepseek", prompt="...")` 或 `platform="auto"`
+4. MCP 接入（三步）：
+   - `list_web_llms()` —— 看有哪些上游可用（平台 + 各平台支持的模式）
+   - `web2mcp_handshake(platform="deepseek", model="")` —— **选定上游**，拿 token
+   - `webchat(prompt="...", token="<上一步的token>")` —— 提问
+
+   握手时选定的**平台和模式会定死**，同一个 token 一直复用同一个上游会话
+   （记得上下文，不新建）。换上游就重新握手（新 token = 新会话 = 上下文重来）。
+   设计详见 [docs/architecture-token-binding.md](docs/architecture-token-binding.md)。
 
 ## CDP 真浏览器模式（风控最小）
 

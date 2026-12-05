@@ -1,38 +1,14 @@
-"""调度核心单元测试：加权轮换/冷却/串行队列/调度器。
+"""调度核心单元测试：per-platform 锁 / 冷却。
 
+**没有加权轮换测试**：平台不再由调度器选（握手时下游选定并绑定），
+所以没有 WeightedRoundRobin、没有 RouteDecision、没有全局 SerialQueue。
 **没有缓存路由测试**：本项目不做本地答案缓存（上游没被问 = 零消耗，
-凭空记账会污染账），故不存在 CacheRoute。
+凭空记账会污染账）。
 """
+import threading
 import time
 
-from tutor.scheduler import (
-    Cooldown,
-    RouteDecision,
-    Scheduler,
-    SerialQueue,
-    WeightedRoundRobin,
-)
-
-
-# ---- 加权轮换 ----
-def test_weighted_rr_round_robin():
-    rr = WeightedRoundRobin()
-    picks = [rr.pick({"a": 1, "b": 1, "c": 1}) for _ in range(9)]
-    assert set(picks) == {"a", "b", "c"}  # 都参与
-    assert len(set(picks)) == 3
-
-
-def test_weighted_rr_weight_distribution():
-    rr = WeightedRoundRobin()
-    picks = [rr.pick({"a": 3, "b": 1}) for _ in range(40)]
-    # 平滑加权：权重 3:1 → a 约 3/4
-    assert picks.count("a") > picks.count("b") * 2
-
-
-def test_weighted_rr_zero_weight_excluded():
-    rr = WeightedRoundRobin()
-    assert rr.pick({"a": 0, "b": 1}) == "b"  # 权重 0 排除
-    assert rr.pick({"a": 0}) is None
+from tutor.scheduler import Cooldown, Scheduler
 
 
 # ---- 冷却 ----
@@ -53,40 +29,79 @@ def test_cooldown_expire():
     assert not c.is_cooling("kimi")  # 到期恢复
 
 
-# ---- 串行队列 ----
-def test_serial_queue():
-    q = SerialQueue()
-    assert q.acquire() is None
-    q.release()
+# ---- per-platform 锁 ----
+def test_platform_lock_is_per_platform():
+    """同平台同一把锁；不同平台不同锁。"""
+    s = Scheduler()
+    assert s.lock("deepseek") is s.lock("deepseek")
+    assert s.lock("deepseek") is not s.lock("doubao")
+
+
+def test_platform_lock_serializes_same_platform():
+    """同平台：第二个必须等第一个（不并发）。"""
+    s = Scheduler()
+    lock = s.lock("deepseek")
+    order: list[str] = []
+
+    def worker(name: str) -> None:
+        with lock:
+            order.append(f"{name}-in")
+            time.sleep(0.05)
+            order.append(f"{name}-out")
+
+    t1 = threading.Thread(target=worker, args=("a",))
+    t2 = threading.Thread(target=worker, args=("b",))
+    t1.start(); t2.start()
+    t1.join(); t2.join()
+    # 一定是一进一出完整交错（没有 a-in a-in 那种并发）
+    assert order[0].endswith("-in") and order[1].endswith("-out")
+
+
+def test_platform_lock_different_platforms_concurrent():
+    """跨平台不互斥：两个平台能同时持有锁。"""
+    s = Scheduler()
+    l1, l2 = s.lock("deepseek"), s.lock("doubao")
+    got: list[str] = []
+    both = threading.Barrier(2, timeout=3)
+
+    def worker(name: str, lock) -> None:
+        with lock:
+            both.wait()  # 两个都拿到锁才能过（超时=没并发=失败）
+            got.append(name)
+
+    t1 = threading.Thread(target=worker, args=("a", l1))
+    t2 = threading.Thread(target=worker, args=("b", l2))
+    t1.start(); t2.start()
+    t1.join(timeout=5); t2.join(timeout=5)
+    assert sorted(got) == ["a", "b"]
 
 
 # ---- 调度器 ----
 def test_scheduler_has_no_local_cache():
-    """本项目不做本地缓存：路由不查缓存、每次都真打上游。"""
+    """本项目不做本地缓存：每次都真打上游。"""
     s = Scheduler()
     assert not hasattr(s, "cache")
-    d = s.route("c1", "deepseek", "q")
-    assert d.platform == "deepseek"
-    assert not hasattr(d, "cached")
 
 
-def test_scheduler_binding_no_swap_when_cooling():
-    """硬绑定：指定平台冷却时也不换（绑定一辈子，不偷偷换平台）。"""
+def test_scheduler_has_no_platform_picking():
+    """平台不再由调度器选（握手时下游选定）。"""
     s = Scheduler()
-    s.on_error("deepseek")  # 冷却 deepseek
-    d = s.route("c1", "deepseek", "q2", enabled={"deepseek": True, "doubao": True})
-    assert d.platform == "deepseek"
+    assert not hasattr(s, "route")
+    assert not hasattr(s, "pick_idle")
+    assert not hasattr(s, "idle_map")
+    assert not hasattr(s, "queue")  # 全局串行队列已删（改 per-platform 锁）
 
 
-def test_scheduler_cooldown_excludes():
+def test_scheduler_cooldown_commit_clears():
     s = Scheduler(cooldown_sec=60)
-    s.on_error("deepseek")  # 冷却 deepseek
-    # auto 轮换：deepseek 冷却排除，选 doubao
-    d = s.route("c1", "auto", "q4", enabled={"deepseek": True, "doubao": True})
-    assert d.platform == "doubao"
+    s.on_error("deepseek")
+    assert s.cooldown.is_cooling("deepseek")
+    s.commit("deepseek")
+    assert not s.cooldown.is_cooling("deepseek")
 
 
-def test_scheduler_disabled_excluded():
+def test_scheduler_status():
     s = Scheduler()
-    d = s.route("c1", "auto", "q5", enabled={"deepseek": False, "doubao": True})
-    assert d.platform == "doubao"  # deepseek 禁用排除
+    st = s.status()
+    assert "cooling" in st and "sessions" in st
+    assert "queue_busy" not in st  # 全局队列没了

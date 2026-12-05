@@ -37,7 +37,6 @@ from tutor.config import (
     get_browser,
     get_cdp_url,
     get_interval,
-    get_services,
     get_mode,
     platform_models,
     rename_platform_model,
@@ -45,7 +44,6 @@ from tutor.config import (
     set_browser,
     set_cdp_url,
     set_interval,
-    set_service,
     set_mode,
     load_providers,
 )
@@ -167,13 +165,6 @@ class SettingsReq(BaseModel):
     cdp: str = ""
     min_interval: float | None = None
     max_interval: float | None = None
-
-
-class ServiceReq(BaseModel):
-    kind: str  # search / research
-    platform: str
-    model: str
-    timeout: float
 
 
 # ---------------------------------------------------------------------------
@@ -529,25 +520,11 @@ def api_set_settings(req: SettingsReq) -> dict:
 
 @app.get("/api/services")
 def api_services() -> dict:
-    """服务 → 候选池（下游 search/research，各由多个平台轮流承担）。
+    """已废弃：服务池机制整体删除（握手时直接选上游）。
 
-    每个池条目附上该平台支持的模式列表（前端下拉用）。
+    保留这个端点只为让旧前端不 404 —— 一律返回空结构。
     """
-    services = get_services()
-    providers = load_providers()
-    for m in services.values():
-        for entry in m.get("pool", []):
-            prov = providers.get(entry.get("platform"))
-            entry["models"] = list((prov.models or {}).get("list", [])) if prov else []
-    return services
-
-
-@app.post("/api/services")
-def api_set_service(req: ServiceReq) -> dict:
-    if req.kind not in ("search", "research"):
-        raise HTTPException(400, f"未知服务: {req.kind}")
-    set_service(req.kind, req.platform, req.model, req.timeout)
-    return api_services()
+    return {}
 
 
 @app.post("/api/state/export")
@@ -660,8 +637,8 @@ def api_check_all() -> dict:
 
 class SessionBindReq(BaseModel):
     consumer: str
-    session: str
     platform: str = ""
+    model: str = ""
     cid: str = ""
     url: str = ""
     name: str = ""
@@ -669,7 +646,6 @@ class SessionBindReq(BaseModel):
 
 class SessionReq(BaseModel):
     consumer: str
-    session: str
 
 
 # 后台打开任务引用集：create_task 返回的 task 若不被强引用，可能被 GC 提前回收
@@ -691,16 +667,16 @@ def api_sessions() -> list[dict]:
 
 @app.post("/api/sessions/bind")
 def api_session_bind(req: SessionBindReq) -> dict:
-    """绑定/覆盖一个会话（强绑定）。"""
+    """绑定/覆盖一个会话（一个 token = 一个上游会话）。"""
     if not req.cid and not req.url:
         raise ValueError("cid 或 url 至少一个")
-    return sessions.pool.bind(req.consumer, req.session, req.cid, req.url,
-                             platform=req.platform, name=req.name, count=False)
+    return sessions.pool.bind(req.consumer, req.platform, req.model,
+                             req.cid, req.url, name=req.name, count=False)
 
 
 @app.post("/api/sessions/unbind")
 def api_session_unbind(req: SessionReq) -> dict:
-    """解绑一个 token：删掉它所有会话槽（平台绑定是 token 级的，不按槽删）。"""
+    """解绑一个 token：删掉它的绑定与会话。"""
     n = sessions.pool.unbind_consumer(req.consumer)
     return {"ok": n > 0, "cleared": n}
 
@@ -721,7 +697,7 @@ async def api_session_open(req: SessionReq) -> dict:
     导航在后台 task 里跑（goto 最长 45s 不能挂住 API，也不能破坏主线程）。
     async def：必须与 BrowserHub 同 event loop（sync def 会另开 loop，撞 asyncio.Lock 的 loop 绑定）。
     """
-    entry = sessions.pool.get(req.consumer, req.session)
+    entry = sessions.pool.get(req.consumer)
     url = (entry or {}).get("url") or ""
     if not url:
         raise HTTPException(status_code=404, detail="该会话没有存过 URL")

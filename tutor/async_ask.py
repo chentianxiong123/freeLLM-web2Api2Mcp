@@ -46,27 +46,20 @@ async def _open_ready_async(page, provider) -> None:
             pass
 
 
-def _enabled_map() -> dict[str, bool]:
-    """enabled 开关（与 hub 一致：默认关）且已登录，才参与轮换。"""
-    return scheduler.idle_map()
-
-
-async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", timeout: float = 90.0, session: str = "raw") -> dict:
+async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", timeout: float = 90.0) -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
-    consumer 为下游身份（token 派生），绑定持久会话。
-    model 为平台模型/模式（如秘塔 简洁/深入），可空=平台默认。
-    timeout 为等待答案秒数（服务级：search 短 / research 长）。
+    consumer 为下游身份（token），绑定持久会话：一个 token = 一个上游会话。
+    model 为平台模型/模式（如秘塔 简洁/深入），握手时定死。
     返回 {"answer", "conversation_id", "platform"}。
 
     **没有本地缓存**：每次都真实访问上游，账 = 上游真实消耗。
     """
     if not prompt.strip():
         raise ValueError("prompt 不能为空")
+    if not consumer:
+        raise ValueError("consumer（token）不能为空")
 
-    d = scheduler.route(consumer, platform, prompt,
-                        enabled=_enabled_map(), weights={})
-    platform = d.platform
     t0 = time.time()
     hub = BrowserHub.instance()
     await hub.start()
@@ -79,8 +72,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             page = await hub.ensure_page(platform)
 
             drv = get_driver(platform)(page, provider)
-            # 持久化池：会话槽区分 search/research（平台会话的模式不能切，各开各的）
-            entry = sessions.pool.get(consumer, session) or {}
+            # 持久化池：token → (平台, 模式, 会话)
+            entry = sessions.pool.get(consumer) or {}
             cid = entry.get("cid") or ""
             if entry.get("url"):
                 await drv.goto_session(entry["url"])
@@ -101,11 +94,13 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
 
             scheduler.commit(platform)
             if result_cid:
-                sessions.pool.bind(consumer, session, result_cid, result_url,
-                                   platform=platform)
+                # 平台/模式保持握手时的绑定（传空 = 不改）
+                sessions.pool.bind(consumer, platform, model,
+                                   result_cid, result_url)
             sysapi.notify(platform, True)
             # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,
+                              model=model,
                               duration_ms=int((time.time() - t0) * 1000),
                               thinking=thinking, sources=sources)
             return {"answer": answer, "conversation_id": result_cid,
@@ -113,7 +108,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)
-            # 失败也算输入：上游确实被问了（秘塔已算过），输出为 0
+            # 失败也算输入：上游确实被问了，输出为 0
             tasks.record_call(platform, consumer, prompt, "", ok=False,
+                              model=model,
                               duration_ms=int((time.time() - t0) * 1000))
             raise

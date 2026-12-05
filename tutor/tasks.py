@@ -1,7 +1,7 @@
-"""轮询任务：提交即返回 task_id，后台串行执行，客户端轮询结果。
+"""轮询任务：提交即返回 task_id，后台执行，客户端轮询结果。
 
 「并发靠轮询」（用户确认）：多个消费者可同时提交任务（挂着轮询），
-但服务端严格串行（scheduler.queue，一次一个）——体验并发，实际串行。
+但**同一平台**串行（per-platform 锁），**跨平台**真并发。
 """
 
 from __future__ import annotations
@@ -13,11 +13,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from tutor.config import DATA_DIR
 from tutor.scheduler import scheduler
 
 _TTL = 3600.0  # 任务结果保留 1h
 
-_DATA = Path(__file__).resolve().parent.parent / "data"
+_DATA = DATA_DIR
 _LOG_FILE = _DATA / "tasks.json"   # 任务日志（落盘，重启不丢）
 _USAGE_FILE = _DATA / "usage.json"  # 累计用量（字符数 + token 估算）
 _USAGE_LOCK = threading.Lock()
@@ -87,7 +88,7 @@ task_store = TaskStore()
 
 
 def submit(platform: str, prompt: str, consumer: str = "") -> str:
-    """提交一个提问任务：返回 task_id，后台串行执行。"""
+    """提交一个提问任务：返回 task_id，后台执行（同平台串行）。"""
     tid = task_store.create()
     threading.Thread(
         target=_run,
@@ -99,14 +100,17 @@ def submit(platform: str, prompt: str, consumer: str = "") -> str:
 
 
 def _run(tid: str, platform: str, prompt: str, consumer: str) -> None:
-    """后台执行：严格串行（scheduler.queue），结果写回 task。"""
+    """后台执行：per-platform 锁（与直接 ask 同锁），结果写回 task。
+
+    注意：**这里不要再套一层锁**——ask_llm 内部自己拿平台的锁。
+    套两层不可重入锁 = 死锁（老代码就是这么写的，/api/ask/submit 从没跑通）。
+    """
     task_store.update(tid, status="running")
     _log_task(tid, platform, "running")
     try:
         from tutor.ask import ask_llm
 
-        with scheduler.queue:  # 严格串行（绝不并发，与直接 ask 同锁）
-            result = ask_llm(platform, prompt, consumer=consumer)
+        result = ask_llm(platform, prompt, consumer=consumer)
         task_store.update(tid, status="done", result=result)
         _log_task(tid, platform, "done")
     except Exception as exc:  # noqa: BLE001 - 失败写回 task（含平台冷却）
@@ -127,7 +131,7 @@ _LOG_LOCK = threading.Lock()
 
 def _log_task(tid: str, platform: str, status: str,
               *, tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
-              duration_ms: int = 0, consumer: str = "",
+              duration_ms: int = 0, consumer: str = "", model: str = "",
               thinking_tokens: int = 0, sources_count: int = 0) -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
@@ -136,6 +140,7 @@ def _log_task(tid: str, platform: str, status: str,
             "tokens_in": tokens_in, "tokens_out": tokens_out,
             "cached_tokens": cached_tokens, "duration_ms": duration_ms,
             "consumer": consumer,  # 下游身份（token/名字），用于区分是谁在调
+            "model": model,        # 上游模式（握手时定死）
             "thinking_tokens": thinking_tokens,  # 思考区（OpenAI reasoning_tokens）
             "sources_count": sources_count,      # 引用来源条数（检索注入的信号）
         })
@@ -162,7 +167,7 @@ def estimate_tokens(text: str) -> int:
 
 def log_task(platform: str, status: str,
              tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
-             duration_ms: int = 0, consumer: str = "",
+             duration_ms: int = 0, consumer: str = "", model: str = "",
              thinking_tokens: int = 0, sources_count: int = 0) -> str:
     """记一条**用量日志**（每次调用一条，字段对齐 OpenAI usage，见 docs/token-accounting.md）。
 
@@ -174,15 +179,18 @@ def log_task(platform: str, status: str,
     tid = uuid.uuid4().hex[:12]
     _log_task(tid, platform, status,
               tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached_tokens,
-              duration_ms=duration_ms, consumer=consumer,
+              duration_ms=duration_ms, consumer=consumer, model=model,
               thinking_tokens=thinking_tokens, sources_count=sources_count)
     _persist_log()
     return tid
 
 
-def usage_history(consumer: str, platform: str) -> int:
-    """该会话**已累积的 token 数**（前缀缓存的基础：用户输入 + 模型输出）。"""
-    return usage_stats().get("history", {}).get(f"{consumer}:{platform}", 0)
+def usage_history(consumer: str, platform: str, model: str = "") -> int:
+    """该上游会话**已累积的 token 数**（前缀缓存的基础：用户输入 + 模型输出）。
+
+    键 = consumer:platform:model，与真实上游会话一一对应。
+    """
+    return usage_stats().get("history", {}).get(f"{consumer}:{platform}:{model}", 0)
 
 
 def _empty_usage() -> dict:
@@ -213,9 +221,9 @@ def usage_stats() -> dict:
 
 
 def prune_orphan_history() -> int:
-    """删掉已无任何会话绑定的 consumer:platform 缓存追踪（会话清空后残留）。
+    """删掉已无任何会话绑定的 consumer 追踪（会话清空后残留）。
 
-    usage.history 只是上游前缀缓存的追踪（per consumer:platform），
+    usage.history 只是上游前缀缓存的追踪（per consumer:platform:model），
     不用于 token 计价；会话清空（解绑全部 token）后这些条目成孤儿，顺手清掉，
     避免「明明解绑了 token，usage 里还留着它的缓存追踪」的不一致感。
     """
@@ -239,6 +247,7 @@ def prune_orphan_history() -> int:
 
 def record_call(platform: str, consumer: str, prompt: str, answer: str,
                 *, ok: bool = True,
+                model: str = "",
                 duration_ms: int = 0,
                 thinking: str = "",
                 sources: list[dict] | None = None) -> None:
@@ -250,8 +259,11 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
       tokens_out   = 结果区 + 思考区（thinking_tokens）
       history     += new_input + tokens_out   ← 下一轮全部成为历史
     **只有真实访问上游的调用才走这里**（本项目无本地缓存，每次调用都打上游）。
+
+    history 的键是 `consumer:platform:model`：**与上游会话一一对应**
+    （一个 token 绑定一个平台+模式=一个会话），所以不会跨会话串账。
     """
-    key = f"{consumer}:{platform}"
+    key = f"{consumer}:{platform}:{model}"
     history_before = usage_stats().get("history", {}).get(key, 0)
     # 思考区 → 输出的一部分（reasoning_tokens）
     thinking_tokens = estimate_tokens(thinking) if thinking else 0
@@ -291,6 +303,7 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
     log_task(platform, "done" if ok else "error",
              tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached,
              duration_ms=duration_ms, consumer=consumer,
+             model=model,
              thinking_tokens=thinking_tokens, sources_count=len(sources or []))
 
 

@@ -10,8 +10,8 @@
 新供应商接入只需 3 步：
   1. 实现驱动接口（可参考 tutor/async_driver.py 的 AsyncWebDriver）
   2. register("<平台key>", 驱动类)   —— 在驱动模块导入时注册
-  3. 在 tutor_platforms_data.json 加配置（URL / 登录 / 模型 / 简洁 / 深度研究）
-之后 scheduler.route 会按启用状态路由到它，web_search / web_research 自动生效。
+  3. 在 tutor_platforms_data.json 加配置（URL / 登录 / 模型 / 思考区 / 来源区）
+之后下游握手时选它即可（list_web_llms 会列出来），webchat 自动生效。
 """
 
 from __future__ import annotations

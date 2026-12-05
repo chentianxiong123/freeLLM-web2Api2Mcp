@@ -1,7 +1,11 @@
 """端到端测试：mock LLM 网站自己打自己，不打真上游。
 
 流程：起 mock 网站(8899) + 隔离 ui_server(8890，独立数据目录)
-→ MCP 握手 → web_search 两轮 → 断言回答 + 会话续接 + 绑定落盘。
+→ 握手选上游 → webchat 多轮 → 断言回答 + 会话续接 + 绑定落盘 + 记账不串。
+
+架构（见 docs/architecture-token-binding.md）：
+  一个 token = 一个 (平台, 模式) = 一个上游会话，握手时定死。
+  不区分搜索/研究，统一 webchat。
 """
 
 from __future__ import annotations
@@ -82,7 +86,7 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
 
 
 def _platforms(mock_url: str) -> dict:
-    """两个 mock 平台：/ds/（快）和 /ds2/（慢，生成中 1.5s），测握手轮换。"""
+    """两个 mock 平台：/ds/（快）和 /ds2/（慢，生成中 1.5s）。"""
     fast = _platform(mock_url, "ds/")
     slow = _platform(mock_url, "ds2/")
     slow["name"] = "MockDeepSeek-慢（测试）"
@@ -98,11 +102,6 @@ def _platforms(mock_url: str) -> dict:
     return {"deepseek": fast, "deepseek-slow": slow}
 
 
-def _service_pool() -> list[dict]:
-    return [{"platform": "deepseek", "model": "深度思考", "timeout": 60},
-            {"platform": "deepseek-slow", "model": "深度思考", "timeout": 60}]
-
-
 async def mcp_flow() -> None:
     hc = httpx2.AsyncClient(headers={"Authorization": "Bearer cursor-1"},
                             timeout=httpx2.Timeout(120))
@@ -110,90 +109,121 @@ async def mcp_flow() -> None:
         async with ClientSession(r, w) as s:
             await s.initialize()
             tools = await s.list_tools()
-            assert any(t.name == "web_search" for t in tools.tools), "web_search 工具缺失"
+            names = {t.name for t in tools.tools}
+            assert "webchat" in names, f"webchat 工具缺失: {names}"
+            assert "web_search" not in names, f"web_search 应已删除: {names}"
+            assert "web_research" not in names, f"web_research 应已删除: {names}"
+            print("① 工具:", sorted(names))
 
-            h = txt(await s.call_tool("web2mcp_handshake", {}))
+            # ---- 列表：握手前能看到可选上游 + 模式 ----
+            lst = txt(await s.call_tool("list_web_llms", {}))
+            items = json.loads(lst)
+            keys = {i["key"] for i in items}
+            assert {"deepseek", "deepseek-slow"} <= keys, items
+            dm = next(i for i in items if i["key"] == "deepseek")
+            assert "深度思考" in dm["models"], dm
+            print("② 可选上游:", sorted(keys), "模式:", dm["models"])
+
+            # ---- 握手：显式选平台+模式 ----
+            h = txt(await s.call_tool("web2mcp_handshake",
+                                      {"platform": "deepseek", "model": "深度思考"}))
             token = re.search(r"`([^`]+)`", h).group(1)
-            print("① 握手 token:", token)
+            print("③ 握手 token:", token)
 
-            # 绑定应落在隔离会话池（search + research 两槽）
+            # 绑定应落盘：平台+模式定死
             sp = json.load(urllib.request.urlopen(f"{BASE}/api/sessions", timeout=10))
             mine = [x for x in sp if x.get("consumer") == token]
-            assert len(mine) == 2, f"应有两个槽的绑定，实际 {mine}"
-            p1 = next(x["platform"] for x in mine if x["session"] == "search")
-            assert p1 in ("deepseek", "deepseek-slow"), p1
-            print("② 握手即预留：", [(x["session"], x["platform"]) for x in mine])
+            assert len(mine) == 1, f"应只有一个绑定，实际 {mine}"
+            assert mine[0]["platform"] == "deepseek", mine
+            assert mine[0]["model"] == "深度思考", mine
+            print("④ 绑定落盘:", mine[0]["platform"], "/", mine[0]["model"])
 
-            # 第一轮（真实打 mock 网站；rich 平台会带模式 + 生成中）
-            a1 = txt(await s.call_tool("web_search", {"query": "苹果是什么", "token": token}))
+            # ---- 缺平台要报错引导 ----
+            bad = txt(await s.call_tool("web2mcp_handshake", {}))
+            assert "必须指定" in bad, bad
+            bad2 = txt(await s.call_tool("web2mcp_handshake",
+                                         {"platform": "deepseek", "model": "不存在"}))
+            assert "不支持模式" in bad2, bad2
+            print("⑤ 握手校验 ✓（缺平台/错模式都有明确提示）")
+
+            # ---- 第一轮：真实打 mock 网站 ----
+            a1 = txt(await s.call_tool("webchat",
+                                       {"prompt": "苹果是什么", "token": token}))
             assert "mock回答：苹果是什么" in a1, f"第一轮回答不对: {a1!r}"
-            if p1 in ("deepseek", "deepseek-slow"):
-                assert "[模式：深度思考]" in a1, f"平台回答应带模式标签: {a1!r}"
-            print(f"③ 第一轮 [{p1}]:", a1[:60])
+            assert "[模式：深度思考]" in a1, f"应带模式标签: {a1!r}"
+            print("⑥ 第一轮:", a1[:60])
 
-            # 第二轮（续接，同 token 同会话）
-            a2 = txt(await s.call_tool("web_search", {"query": "香蕉是什么", "token": token}))
+            # ---- 第二轮：续接同一会话 ----
+            a2 = txt(await s.call_tool("webchat",
+                                       {"prompt": "香蕉是什么", "token": token}))
             assert "mock回答：香蕉是什么" in a2, f"第二轮回答不对: {a2!r}"
-            print("④ 第二轮:", a2[:60])
+            print("⑦ 第二轮:", a2[:60])
 
-            # 会话槽应已填充 cid+url
+            # ---- 会话已填充 cid+url ----
             sp = json.load(urllib.request.urlopen(f"{BASE}/api/sessions", timeout=10))
             mine = [x for x in sp if x.get("consumer") == token]
-            search = next(x for x in mine if x["session"] == "search")
-            assert search.get("cid") and search.get("url"), f"search 槽没会话: {search}"
-            assert search["calls"] >= 1
-            print("⑤ search 槽:", search["platform"], "cid:", search["cid"], "calls:", search["calls"])
+            s1 = mine[0]
+            assert s1.get("cid") and s1.get("url"), f"会话没填: {s1}"
+            assert s1["calls"] >= 2, s1
+            print("⑧ 会话续接 ✓ cid:", s1["cid"], "calls:", s1["calls"])
 
-            # 重新握手 → 新 token，且绑定轮换到另一个平台（两个 mock 平台都空闲）
-            h2 = txt(await s.call_tool("web2mcp_handshake", {}))
+            # ---- 换 token = 换会话（新绑定，旧绑定保留）----
+            h2 = txt(await s.call_tool("web2mcp_handshake",
+                                       {"platform": "deepseek-slow", "model": "智能搜索"}))
             t2 = re.search(r"`([^`]+)`", h2).group(1)
             assert t2 != token
             sp = json.load(urllib.request.urlopen(f"{BASE}/api/sessions", timeout=10))
             mine2 = [x for x in sp if x.get("consumer") == t2]
-            p2 = next(x["platform"] for x in mine2 if x["session"] == "search")
-            assert p2 != p1, f"轮换应绑不同平台: {p1} vs {p2}"
+            assert len(mine2) == 1, mine2
+            assert mine2[0]["platform"] == "deepseek-slow", mine2
+            assert mine2[0]["model"] == "智能搜索", mine2
             assert any(x.get("consumer") == token for x in sp), "旧绑定被删了"
-            print(f"⑥ 重新握手 → {p2}（轮换，旧绑定保留）✓")
+            print("⑨ 新 token 绑新上游 ✓（旧绑定保留）")
 
-            # ⑦ 重复提问：无本地缓存，每次都真打上游（回答一致，但确实访问了上游）
+            # 新 token 的第一轮：独立会话，cached 应为 0（不串账！）
+            a3 = txt(await s.call_tool("webchat",
+                                       {"prompt": "量子纠缠", "token": t2}))
+            assert "mock回答：量子纠缠" in a3, a3
+            assert "[模式：智能搜索]" in a3, f"新 token 应用自己的模式: {a3!r}"
+            tasks = json.load(urllib.request.urlopen(f"{BASE}/api/tasks", timeout=10))
+            row_t2 = next(x for x in tasks if x.get("consumer") == t2)
+            assert row_t2["cached_tokens"] == 0, \
+                f"新会话首轮 cached 应为 0（串账了？）: {row_t2}"
+            print("⑩ 新会话首轮 cached=0 ✓（不串账）")
+
+            # ---- 重复提问：无本地缓存，每次都真打上游 ----
             t0 = time.time()
-            a1c = txt(await s.call_tool("web_search", {"query": "苹果是什么", "token": token}))
+            a1c = txt(await s.call_tool("webchat",
+                                        {"prompt": "苹果是什么", "token": token}))
             dt = time.time() - t0
             assert a1c == a1, f"同问应返回同样的回答: {a1c!r} != {a1!r}"
-            print(f"⑦ 重复提问 [{dt:.2f}s] 真打上游，同回答 ✓")
+            print(f"⑪ 重复提问 [{dt:.2f}s] 真打上游，同回答 ✓")
 
-            # ⑧ 研究分槽：web_research → research 槽填充（和 search 分开）
-            r1 = txt(await s.call_tool("web_research", {"topic": "量子纠缠", "token": token}))
-            assert "mock回答：量子纠缠" in r1, f"研究回答不对: {r1!r}"
-            sp = json.load(urllib.request.urlopen(f"{BASE}/api/sessions", timeout=10))
-            mine = [x for x in sp if x.get("consumer") == token]
-            search = next(x for x in mine if x["session"] == "search")
-            research = next(x for x in mine if x["session"] == "research")
-            assert search.get("cid") and research.get("cid"), f"两个槽都该有会话: {mine}"
-            assert search["cid"] != research["cid"], "搜索/研究会话不应是同一个"
-            print("⑧ 研究分槽 ✓ search cid", search["cid"], "≠ research cid", research["cid"])
-
-            # ⑨ 用量日志：每轮一条，含 token 账
+            # ---- 记账：每轮一条，思考区/来源都计入 ----
             tasks = json.load(urllib.request.urlopen(f"{BASE}/api/tasks", timeout=10))
             mine_t = [x for x in tasks if x.get("consumer") == token]
-            assert len(mine_t) >= 3, f"应有 ≥3 条用量日志，实际 {len(mine_t)}: {mine_t}"
+            assert len(mine_t) >= 3, f"应有 ≥3 条用量日志，实际 {len(mine_t)}"
             for row in mine_t:
                 assert row.get("tokens_in", 0) >= 0 and row.get("tokens_out", 0) >= 0
-            print(f"⑨ 用量日志 {len(mine_t)} 条 ✓（含 token 账）")
-            print("   ", [(x["platform"], x["tokens_in"], x["tokens_out"], x["cached_tokens"]) for x in mine_t][:4])
+                assert row.get("model") == "深度思考", row
+            print(f"⑫ 用量日志 {len(mine_t)} 条 ✓（含 token 账 + model）")
 
-            # ⑩ OpenAI 口径：思考区计入输出（reasoning），引用来源计入输入（检索注入）
-            assert any(r.get("thinking_tokens", 0) > 0 for r in mine_t), \
-                f"思考区应计入 tokens_out: {mine_t}"
-            assert all(r.get("sources_count", 0) > 0 for r in mine_t), \
-                f"引用来源应被抓到: {mine_t}"
+            # 思考区 → 输出；来源 → 输入（OpenAI 口径）
+            assert any(r.get("thinking_tokens", 0) > 0 for r in mine_t), mine_t
+            assert all(r.get("sources_count", 0) > 0 for r in mine_t), mine_t
             usage = json.load(urllib.request.urlopen(f"{BASE}/api/usage", timeout=10))
             assert usage.get("thinking_tokens", 0) > 0, usage
             assert usage.get("retrieved_tokens", 0) > 0, usage
-            print(f"⑩ OpenAI 口径 ✓ thinking={usage['thinking_tokens']} "
+            print(f"⑬ OpenAI 口径 ✓ thinking={usage['thinking_tokens']} "
                   f"retrieved={usage['retrieved_tokens']}")
 
-    print("\n✅ 全链路通过：mock 网站自测（握手→提问→续接→重绑→重复提问→分槽→用量）")
+            # ---- history key = consumer:platform:model（与会话一一对应）----
+            hist = usage.get("history", {})
+            assert f"{token}:deepseek:深度思考" in hist, list(hist)
+            assert f"{t2}:deepseek-slow:智能搜索" in hist, list(hist)
+            print("⑭ history key = consumer:platform:model ✓")
+
+    print("\n✅ 全链路通过：握手选上游 → webchat → 续接 → 新 token 新会话 → 不串账 → 用量")
 
 
 def main() -> int:
@@ -206,10 +236,6 @@ def main() -> int:
     (tmp / "data" / "settings.json").write_text(json.dumps({
         "browser": "chrome", "headless": True, "mode": "persistent", "connect_cdp": "",
         "min_interval": 0, "max_interval": 0,
-        "services": {
-            "search": {"pool": _service_pool()},
-            "research": {"pool": _service_pool()},
-        },
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     (tmp / "data" / "state.json").write_text(json.dumps({
         "enabled": {"deepseek": True, "deepseek-slow": True},

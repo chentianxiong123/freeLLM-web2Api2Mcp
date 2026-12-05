@@ -1,10 +1,13 @@
-"""MCP 工具：把网页版大模型包装成 Web2MCP 工具。
+"""MCP 工具：把网页版大模型包装成 MCP 工具。
 
-暴露给 coding agent 调用：提问 / 列平台。
-transport 支持 stdio 与 streamable-http。
+**握手选定上游，一次绑定终身复用**（见 docs/architecture-token-binding.md）。
 
-下游身份 = token（Authorization: Bearer <token> 或 X-Consumer: <name>），
-token 是稳定身份（跨重连），持久绑定会话（少新会话、多续接）。
+流程：
+    list_web_llms()                    列可选上游（平台 + 各平台支持的模式）
+    web2mcp_handshake(platform, model) 选定上游 → 拿 token（持久化绑定）
+    webchat(prompt, token)             提问；token 决定用哪个上游、复用哪个会话
+
+一个 token = 一个 (平台, 模式) = 一个上游会话，握手后定死。
 """
 
 from __future__ import annotations
@@ -14,43 +17,39 @@ import json
 from mcp.server.mcpserver import Context, MCPServer
 
 from tutor.async_ask import ask_llm_async
-from tutor.config import load_providers, service_pool
+from tutor.config import load_providers
 
 # 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
 _SERVER_DESCRIPTION = (
-    "网页版大模型 → MCP 工具：把秘塔等 Web 端 LLM 包装成搜索/研究工具，"
-    "下游握手拿专属 token，token 绑定持久会话（多续接、少新会话）。"
+    "网页版大模型 → MCP 工具：握手选定一个上游 AI，拿 token 后一直复用同一个上游会话。"
 )
 
 _SERVER_INSTRUCTIONS = """\
-Web2MCP：把网页版大模型暴露成 MCP 工具。下游按「服务」调用，不用关心上游平台/模式。
+Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘塔等）包装成 MCP 工具。
 
 ## 使用流程（必须遵守）
-1. 对话开始时**先调一次** `web2mcp_handshake()`，拿回一个专属 token。
-2. 之后每次调 `web_search` / `web_research` / `ask_web_llm`，**都把 token 参数设成那个值**。
-3. **同一个对话窗口内一直用同一个 token**（不要重新握手）——这样才能续接同一个上游会话；
-   换到另一个对话窗口再重新握手拿新的。
+1. 先调 `list_web_llms()` 看有哪些上游可用（每个平台还支持哪些模式）。
+2. 调 `web2mcp_handshake(platform="deepseek", model="")` **选定一个上游**，
+   拿回一个专属 token（model 可空 = 该平台默认模式）。
+3. 之后每次调 `webchat(prompt, token)`，**都把 token 参数设成那个值**。
+
+**同一个对话窗口内一直用同一个 token** —— token 就是会话身份，
+会持续复用同一个上游会话（记得上下文，不新建）。换窗口就重新握手拿新 token。
 
 ## 工具
-- `web2mcp_handshake()`  握手：拿专属 token（对话开始时调一次）
-- `web_search(query, token)`  搜索服务：取事实/资料，快（默认绑秘塔「简洁」，~25s）
-- `web_research(topic, token)` 研究服务：深度分析报告，慢（默认绑秘塔「深入」，可出万字报告）
-- `ask_web_llm(platform, prompt, token, model)` 平台级：显式指定平台/模式（高级/调试用）
-- `list_web_llms()` 列平台状态（无需 token）
+- `list_web_llms()`  列出可用上游（平台 + 模式列表），无需 token
+- `web2mcp_handshake(platform, model)` 选定上游并拿 token，对话开始时调一次
+- `webchat(prompt, token)` 提问，token 决定用哪个上游
 
-## 服务 vs 平台
-服务（search/research）到上游平台+模式的绑定由后台控制台配置（管理台设置页），
-可改可都绑同一模式。**一般直接用 web_search / web_research，不用管上游是哪个平台。**
-
-## 会话续接
-**token 就是会话身份**：同一 token 反复调用会持续命中同一个上游会话（记得上下文，不新建）；
-不同 token（不同对话窗口）各走各的会话，互不干扰。同 token 同问会命中缓存（秒回）。
+## 上游绑定
+握手时选定的**平台和模式会定死**，之后每次 webchat 都走同一个上游、同一个会话。
+要换上游 → 重新握手（新 token = 新会话 = 上下文重来）。
+不做「上游挂了自动换一个」——换上游等于丢上下文。
 
 ## 注意事项
-- 秘塔是搜索型：只适合问**搜索类/事实类**问题（别拿去写代码/创作）。
 - 上游有速率风控：同平台串行（自动排队），不要并发刷同一平台。
 - 上游弹验证码会弹系统通知叫人工处理，不要重试。
-- 超时按服务配置（搜索短 / 研究长），研究类可能 >2 分钟。
+- 秘塔是搜索型：适合事实/资料类问题，不适合写代码/创作。
 """
 
 # 缺 token 时的返回文案：token 改成可选参数（不触发 schema 校验），
@@ -59,40 +58,73 @@ NEED_TOKEN = (
     "错误：缺少 token。\n\n"
     "token **只能从 web2mcp_handshake() 获取，不要自己编造**"
     "（编造的 token 每次都是新会话，不会续接）。\n"
-    "请先调用 `web2mcp_handshake()` 拿到专属 token，再带上 token 重新调用本工具。"
+    "请先调用 `web2mcp_handshake()` 选定上游并拿到 token，再带上 token 重新调用本工具。"
 )
 
 mcp = MCPServer(
     "web2mcp",
     description=_SERVER_DESCRIPTION,
     instructions=_SERVER_INSTRUCTIONS,
-    version="0.1.0",
+    version="0.2.0",
 )
 
 
 @mcp.tool()
-def web2mcp_handshake(ctx: Context) -> str:
-    """握手：拿一个专属 token，用于绑定上游会话。
+async def web2mcp_handshake(
+    ctx: Context,
+    platform: str = "",
+    model: str = "",
+) -> str:
+    """选定一个上游 AI，拿到专属 token。
 
-    **对话开始时必须先调这个**，拿回一个 token。之后调用 web_search / web_research /
-    ask_web_llm 时，都把 token 参数设成同一个值。同一对话窗口内一直用这个 token
-    （不要重新握手），才能续接同一个上游会话；换到另一个对话窗口则重新握手拿新的。
+    Args:
+        platform: 平台 key（先调 list_web_llms() 看有哪些）。
+            选定后**定死**，之后每次 webchat 都走它。
+        model: 该平台的模式（可选，空 = 平台默认）。
+            模式也定死（有些平台会话中途不能切模式）。
 
-    握到哪个上游平台由服务端调度（下游无感），绑死后不再换，直到重新握手。
+    Returns:
+        你的专属 token + 使用说明。
     """
     import uuid
+
+    from tutor.sessions import pool
+
+    providers = load_providers()
+    if not platform:
+        avail = "\n".join(f"- {k}" for k in providers) or "（无）"
+        return (
+            "错误：必须指定要用的上游平台。\n\n"
+            f"可用平台：\n{avail}\n\n"
+            "调用 `web2mcp_handshake(platform=\"<key>\", model=\"\")` 重来。"
+        )
+    if platform not in providers:
+        avail = ", ".join(providers) or "（无）"
+        return f"错误：未知平台 `{platform}`。可用平台：{avail}"
+
+    # 校验模式：该平台真的支持这个模式吗
+    p = providers[platform]
+    models = list((p.models or {}).get("list") or [])
+    if model and models and model not in models:
+        return (
+            f"错误：平台 `{platform}` 不支持模式 `{model}`。"
+            f"可用模式：{', '.join(models) or '（无）'}"
+        )
+    if not model:
+        model = (p.models or {}).get("default", "")
 
     client = _client_name(ctx)
     token = f"{client}-{uuid.uuid4().hex[:8]}"
 
-    # 握手调度：挑一个空闲平台绑上（黑盒：下游不知道绑了谁）
-    _bind_on_handshake(token)
+    # 绑定定死：平台 + 模式 + 会话（此刻会话还是空的，第一次 webchat 时填 cid/url）
+    pool.bind(token, platform, model, count=False)
+    mdesc = f" / 模式「{model}」" if model else ""
     return (
         f"你的专属 token：`{token}`\n\n"
-        f"之后调用 web_search / web_research / ask_web_llm 时，"
-        f"**都把 token 参数设成 `{token}`**。\n"
-        f"同一个对话窗口内一直用这个 token，不要重新握手——这样才能续接同一个上游会话。\n"
-        f"如果丢失 token 或换到另一个对话窗口，再调一次本工具拿新的。"
+        f"已选定上游：**{p.name or platform}**{mdesc}（绑定已定死）\n\n"
+        f"之后调用 `webchat` 时，**都把 token 参数设成 `{token}`**。\n"
+        f"同一个对话窗口内一直用这个 token —— 它会持续复用同一个上游会话（记得上下文）。\n"
+        f"换到另一个对话窗口就重新握手拿新 token。"
     )
 
 
@@ -110,127 +142,60 @@ def _client_name(ctx: Context | None) -> str:
     return "anon"
 
 
-def _bind_on_handshake(token: str) -> None:
-    """握手时调度：从服务候选池里挑一个平台，预留到会话池。
-
-    空闲 = 已登录 + 已启用 + 未冷却。优先挑搜索和研究都参与的平台
-    （一个平台管两个服务）；这种为空时退到任一服务的池。
-    全冷却时仍绑一个（「绑定一辈子」优先；冷却的提问时会明确提示）。
-    """
-    from tutor.sessions import pool
-    from tutor.config import handshake_candidates
-    from tutor.scheduler import scheduler
-
-    idle = scheduler.idle_map()
-    both, rest = handshake_candidates()
-    for cand in (both, rest):
-        plat = scheduler.pick_idle({k: bool(idle.get(k, False)) for k in cand})
-        if plat:
-            pool.reserve_platform(token, plat)
-            return
-    # 全冷却：仍绑一个（不因冷却就不给绑定）
-    for cand in (both, rest):
-        if cand:
-            pool.reserve_platform(token, cand[0])
-            return
-
-
 @mcp.tool()
-async def ask_web_llm(
-    platform: str,
-    prompt: str,
-    ctx: Context,
-    token: str = "",
-    conversation_id: str = "",
-    model: str = "",
-) -> str:
-    """向网页版大模型提问，返回回答文本。
+async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
+    """向选定好的上游 AI 提问。
 
     Args:
-        platform: 平台 key（doubao/deepseek/kimi/qwen/zhipu/yuanbao/metaso）。
         prompt: 提问内容。
-        token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
-        conversation_id: 续聊会话 id（可空=由 token 自动续接）。
-        model: 平台模型/模式（如秘塔 简洁/深入），可空=平台默认。
+        token: 先调 web2mcp_handshake() 拿到的专属 token。
+            token 决定用哪个上游、复用哪个会话。
 
     Returns:
         模型回答文本。
     """
     if not token:
         return NEED_TOKEN
-    if platform == "auto":
-        raise ValueError("auto 暂不支持，请显式指定平台")
-    r = await ask_llm_async(platform, prompt, consumer=token, model=model,
-                            session=f"raw:{platform}")
-    return r["answer"]
 
-
-@mcp.tool()
-async def web_search(query: str, ctx: Context, token: str = "") -> str:
-    """搜索：获取事实/资料（下游服务=搜索）。
-
-    token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
-    自动走「搜索」服务候选池里配的上游平台+模式。
-    """
-    if not token:
-        return NEED_TOKEN
-    return await _ask_service("search", query, token)
-
-
-@mcp.tool()
-async def web_research(topic: str, ctx: Context, token: str = "") -> str:
-    """研究：深度分析/报告（下游服务=研究）。
-
-    token: 先调 web2mcp_handshake() 拿到的专属 token（不带会报错提示）。
-    自动走「研究」服务候选池里配的上游平台+模式（慢但出完整报告）。
-    """
-    if not token:
-        return NEED_TOKEN
-    return await _ask_service("research", topic, token)
-
-
-async def _ask_service(kind: str, prompt: str, token: str) -> str:
-    """走某服务的绑定平台提问。
-
-    平台由握手时的预留决定（纯靠 token 找，按 token 走）；
-    会话按 (token, 服务) 分，搜索/研究各开各的。
-    """
     from tutor.sessions import pool
     from tutor.scheduler import scheduler
 
-    platform = pool.platform_of(token)
+    platform, model = pool.binding(token)
     if not platform:
-        return ("错误：token 没有绑定。请调用 `web2mcp_handshake()` 拿新 token 再试。")
-    # 绑定的平台冷却中：明确提示，不硬闯（等它恢复）
+        return (
+            "错误：这个 token 没有绑定上游。\n\n"
+            "请调用 `web2mcp_handshake(platform=\"<key>\", model=\"\")` 重新握手拿新 token。"
+        )
+    # 绑定的上游冷却中：明确提示，不硬闯（等它恢复）
     if scheduler.cooldown.is_cooling(platform):
         remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
-        return (f"绑定的平台正在冷却（剩约{int(remain)}秒），请稍后再试。")
-    # 该平台上为这个服务配的模式/超时（没配则用平台默认）
-    entry = next((p for p in service_pool(kind) if p.get("platform") == platform), None)
-    r = await ask_llm_async(
-        platform, prompt, consumer=token,
-        model=(entry or {}).get("model", ""),
-        timeout=float((entry or {}).get("timeout", 90)),
-        session=kind,
-    )
+        return (f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
+
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model)
     return r["answer"]
 
 
 @mcp.tool()
 async def list_web_llms(ctx: Context) -> str:
-    """列出全部平台及登录/启用状态（JSON 字符串）。"""
+    """列出全部可用上游（平台 + 各平台支持的模式 + 登录/启用状态）。
+
+    握手前先调这个，看有哪些平台、每个平台有哪些模式可选。
+    """
     from tutor.hub import enabled_platforms
 
     providers = load_providers()
     enabled = enabled_platforms()
-    return json.dumps(
-        [
-            {"key": k, "name": getattr(p, "name", k), "enabled": k in enabled}
-            for k, p in providers.items()
-        ],
-        ensure_ascii=False,
-        indent=2,
-    )
+    out = []
+    for k, p in providers.items():
+        m = p.models or {}
+        out.append({
+            "key": k,
+            "name": p.name or k,
+            "enabled": k in enabled,
+            "models": list(m.get("list") or []),
+            "default_model": m.get("default", ""),
+        })
+    return json.dumps(out, ensure_ascii=False, indent=2)
 
 
 def run_http(host: str = "127.0.0.1", port: int = 8789) -> None:

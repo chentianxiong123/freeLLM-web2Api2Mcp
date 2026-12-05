@@ -7,6 +7,8 @@ export interface Platform {
   logged_in: boolean
   verified: boolean
   enabled: boolean
+  /** 该平台支持的模式（握手时选） */
+  models?: string[]
 }
 
 export interface Settings {
@@ -51,11 +53,12 @@ const json = (body: unknown): RequestInit => ({
 
 export interface Session {
   key: string
+  /** 下游身份（token） */
   consumer: string
-  /** 会话槽（search / research / raw:平台）：一个 token 的搜索、研究各一个会话 */
-  session: string
-  /** 实际平台（由握手时的绑定决定） */
+  /** 绑定的上游平台（握手时定死） */
   platform: string
+  /** 绑定的模式（握手时定死；平台无模式概念时为空） */
+  model: string
   cid: string
   url: string
   name: string
@@ -69,7 +72,6 @@ export interface Session {
 export interface SchedulerStatus {
   cooling: Record<string, { remain: number; name: string }>
   sessions: number
-  queue_busy: boolean
 }
 
 /** 一次调用 = 一条用量日志（字段对齐 chat-clone 的 usage_log） */
@@ -91,6 +93,8 @@ export interface TaskLog {
   duration_ms?: number
   /** 下游身份（token/名字） */
   consumer?: string
+  /** 上游模式（握手时定死） */
+  model?: string
 }
 
 /** 累计 token 统计（口径同 chat-clone usage_log 聚合） */
@@ -125,17 +129,6 @@ export interface PlatformCookieInfo {
   cookies: { name: string; domain: string; path: string; expires: number | null; value_len: number }[]
 }
 
-export interface ServiceEntry {
-  platform: string
-  model: string
-  timeout: number
-  models?: string[]
-}
-/** 服务（下游 search/research）→ 候选池 */
-export interface Services {
-  [kind: string]: { pool: ServiceEntry[] }
-}
-
 /** 某平台支持的模式（模型）配置 */
 export interface PlatformModels {
   list: string[]
@@ -151,18 +144,16 @@ export const api = {
   setBrowser: (value: string) => j<BrowserInfo>('/api/browser', json({ value })),
   settings: () => j<Settings>('/api/settings'),
   setSettings: (s: Partial<Settings>) => j<Settings>('/api/settings', json(s)),
-  services: () => j<Services>('/api/services'),
-  setService: (kind: string, platform: string, model: string, timeout: number, on: boolean = true) =>
-    j<Services>('/api/services', json({ kind, platform, model, timeout, on })),
+  services: () => j<Record<string, never>>('/api/services'),
   /** 某平台支持的模式（模型） */
   platformModels: (key: string) => j<PlatformModels>(`/api/platforms/${key}/models`),
   /** 保存某平台支持的模式（模型） */
   savePlatformModels: (key: string, models: { list: string[]; default: string; meta: Record<string, { desc: string; speed: string }> }) =>
     j<PlatformModels>(`/api/platforms/${key}/models`, json(models)),
-  /** 重命名模式（同步修好服务引用） */
+  /** 重命名模式 */
   renamePlatformModel: (key: string, old: string, newName: string) =>
     j<PlatformModels>(`/api/platforms/${key}/models/rename`, json({ old, new: newName })),
-  /** 删除模式（正被服务引用时改到默认模式） */
+  /** 删除模式 */
   dropPlatformModel: (key: string, name: string) =>
     j<PlatformModels>(`/api/platforms/${key}/models/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   setEnabled: (platform: string, enabled: boolean) =>
@@ -179,13 +170,13 @@ export const api = {
   importState: () => j<{ ok: boolean; count: number }>('/api/state/import', { method: 'POST' }),
   // 管理控制台
   sessions: () => j<Session[]>('/api/sessions'),
-  sessionBind: (s: { consumer: string; session: string; platform?: string; cid?: string; url?: string; name?: string }) =>
+  sessionBind: (s: { consumer: string; platform?: string; model?: string; cid?: string; url?: string; name?: string }) =>
     j<Session>('/api/sessions/bind', json(s)),
   sessionUnbind: (consumer: string) =>
     j<{ ok: boolean; cleared: number }>('/api/sessions/unbind', json({ consumer })),
   /** 在浏览器里后台打开该会话（立即返回，不阻塞） */
-  sessionOpen: (consumer: string, session: string) =>
-    j<{ accepted: boolean; url: string }>('/api/sessions/open', json({ consumer, session })),
+  sessionOpen: (consumer: string) =>
+    j<{ accepted: boolean; url: string }>('/api/sessions/open', json({ consumer })),
   sessionClear: () => j<{ cleared: number }>('/api/sessions/clear', { method: 'POST' }),
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   tasks: () => j<TaskLog[]>('/api/tasks'),

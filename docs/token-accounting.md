@@ -68,8 +68,11 @@ tokens_out = thinking_tokens + answer_tokens
 
 total      = tokens_in + tokens_out
 
-history    += tokens_in + tokens_out      ← 下一轮全部成为历史 → 进 cached
+history    += new_input + tokens_out      ← 下一轮全部成为历史 → 进 cached
 ```
+
+**history 的键 = `consumer:platform:model`**（与上游会话一一对应）：
+一个 token 绑定一个平台+模式=一个会话，所以不可能跨会话串账。
 
 **三个易错点**：
 
@@ -114,6 +117,6 @@ history    += tokens_in + tokens_out      ← 下一轮全部成为历史 → �
 `sources: [{url, title, snippet, date}]` **不参与 token 账**，它有两个独立用途：
 
 1. **喂给检索估算**：来源条数 + 摘要长度 → `retrieved_tokens`
-2. **回调给调用方**：`web_search` 返回时带上，供下游核验事实
+2. **回调给调用方**：`webchat` 返回时带上，供下游核验事实
 
 **不进 answer 正文**（避免上下文膨胀）；只作为结构化字段返回。

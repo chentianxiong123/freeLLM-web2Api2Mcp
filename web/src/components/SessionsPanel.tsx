@@ -14,18 +14,20 @@ interface Props {
 
 export default function SessionsPanel({ sessions, plats, refresh }: Props) {
   const [consumer, setConsumer] = useState('')
-  const [session, setSession] = useState('search')
   const [platform, setPlatform] = useState('')
+  const [model, setModel] = useState('')
   const [url, setUrl] = useState('')
 
   const bind = async () => {
-    if (!session.trim()) {
-      alert('先填会话槽')
+    if (!consumer.trim()) {
+      alert('先填 token')
       return
     }
-    await api.sessionBind({ consumer, session: session.trim(), platform, url })
+    await api.sessionBind({ consumer: consumer.trim(), platform, model, url })
     refresh()
   }
+
+  const models = plats.find((p) => p.key === platform)?.models ?? []
 
   return (
     <div className="space-y-5">
@@ -43,23 +45,27 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
               value={consumer}
               onChange={(e) => setConsumer(e.target.value)}
             />
-            <Input
-              className="w-[140px]"
-              placeholder="会话槽"
-              title="search / research / raw:平台"
-              value={session}
-              onChange={(e) => setSession(e.target.value)}
-            />
             <select
               className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
               value={platform}
-              onChange={(e) => setPlatform(e.target.value)}
+              onChange={(e) => { setPlatform(e.target.value); setModel('') }}
             >
               <option value="">（自动）</option>
               {plats.map((p) => (
                 <option key={p.key} value={p.key}>
                   {p.name}
                 </option>
+              ))}
+            </select>
+            <select
+              className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              disabled={models.length === 0}
+            >
+              <option value="">默认模式</option>
+              {models.map((m) => (
+                <option key={m} value={m}>{m}</option>
               ))}
             </select>
             <Input
@@ -72,6 +78,9 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
               <Plus className="h-4 w-4" /> 绑定
             </Button>
           </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            一个 token = 一个上游会话（平台 + 模式握手时定死）。这里可手动改绑或补录会话 URL。
+          </p>
         </CardContent>
       </Card>
 
@@ -97,8 +106,8 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
             <TableHeader>
               <TableRow>
                 <TableHead>token</TableHead>
-                <TableHead>会话槽</TableHead>
                 <TableHead>平台</TableHead>
+                <TableHead>模式</TableHead>
                 <TableHead>调用</TableHead>
                 <TableHead>会话 URL</TableHead>
                 <TableHead>最近使用</TableHead>
@@ -116,8 +125,8 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
               {sessions.map((s) => (
                 <TableRow key={s.key}>
                   <TableCell className="whitespace-nowrap">{s.consumer}</TableCell>
-                  <TableCell className="whitespace-nowrap">{s.session}</TableCell>
                   <TableCell>{s.platform}</TableCell>
+                  <TableCell>{s.model || '—'}</TableCell>
                   <TableCell className="whitespace-nowrap">{s.calls ?? 0}</TableCell>
                   <TableCell className="max-w-[300px] truncate text-muted-foreground">{s.url}</TableCell>
                   <TableCell className="text-muted-foreground">
@@ -131,7 +140,7 @@ export default function SessionsPanel({ sessions, plats, refresh }: Props) {
                         title="后台在浏览器里打开该会话（新开 tab，不阻塞、不影响后台任务）"
                         onClick={async () => {
                           try {
-                            await api.sessionOpen(s.consumer, s.session)
+                            await api.sessionOpen(s.consumer)
                             alert('已提交，浏览器正在后台打开该会话')
                           } catch (e) {
                             alert('打开失败：' + (e as Error).message)
