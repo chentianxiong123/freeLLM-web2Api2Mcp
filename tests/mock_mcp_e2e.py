@@ -70,6 +70,7 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
         "thinking_toggle_selector": ".thinking-toggle",
         "thinking_body_selector": ".thinking-body",
         "sources_item_selector": ".source-item",
+        "sources_trigger_selector": ".sources-trigger",
         "source_fields": {
             "domain": ".source-domain",
             "title": ".source-title",

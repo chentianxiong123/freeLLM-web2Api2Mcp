@@ -64,6 +64,9 @@ class Provider:
     # 引用来源：条目选择器 + 每条的子字段（domain/title/snippet/date）
     sources_item_selector: str = ""
     source_fields: dict = field(default_factory=dict)
+    # 展开来源的触发器（如 DeepSeek 答案下方的「N 个网页」chip）。
+    # 填了且来源条目抓不到时，先点它再抓。
+    sources_trigger_selector: str = ""
 
     @classmethod
     def from_json(cls, key: str, data: dict) -> "Provider":

@@ -268,6 +268,9 @@ class AsyncWebDriver:
         来源不参与回答正文（避免上下文膨胀）；用途两个：
         ① 估算检索注入长度 → tokens_in 的 new_input 部分
         ② 回调给调用方，供下游核验事实
+
+        很多平台把来源收在抽屉里（如 DeepSeek 答案下方的「N 个网页」），
+        配了 `sources_trigger_selector` 且没抓到条目时，先点开再抓。
         """
         if not self.p.sources_item_selector:
             return []
@@ -275,7 +278,18 @@ class AsyncWebDriver:
         out: list[dict] = []
         try:
             items = self.page.locator(self.p.sources_item_selector)
-            for i in range(await items.count()):
+            n = await items.count()
+            if n == 0 and self.p.sources_trigger_selector:
+                try:
+                    trig = self.page.locator(self.p.sources_trigger_selector).last
+                    if await trig.count():
+                        await trig.click()
+                        await self.page.wait_for_timeout(300)
+                        items = self.page.locator(self.p.sources_item_selector)
+                        n = await items.count()
+                except Exception:  # noqa: BLE001 - 点不开就算了
+                    pass
+            for i in range(n):
                 it = items.nth(i)
                 rec: dict = {}
                 for field, sel in fields.items():

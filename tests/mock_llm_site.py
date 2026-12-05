@@ -54,15 +54,29 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Pi
 #main-col{flex:1;display:flex;flex-direction:column}
 #content-row{flex:1;display:flex;overflow:hidden}
 #messages{flex:1;overflow:auto;padding:26px 40px}
-#sources{width:300px;min-width:300px;border-left:1px solid var(--line);overflow:auto;padding:16px 14px;
-  background:var(--side)}
-#sources h4{margin:0 0 12px;font-size:13px;color:var(--muted);font-weight:500}
-.source-item{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #2a2a2e}
-.source-domain{font-size:11.5px;color:#6e8bb5;margin-bottom:3px}
-.source-title{font-size:13px;line-height:1.4}
-.source-title a{color:#cfe0ff;text-decoration:none}
-.source-snippet{font-size:12px;color:#9a9aa0;line-height:1.55;margin-top:5px}
-.source-date{font-size:11px;color:#666;margin-top:4px}
+/* 搜索结果抽屉：默认隐藏，点「N 个网页」chip 才展开（对齐 DeepSeek 右侧面板） */
+#sources-panel{position:fixed;top:0;right:0;bottom:0;width:520px;max-width:46vw;z-index:40;
+  background:var(--side);border-left:1px solid var(--line);display:none;flex-direction:column}
+#sources-panel.open{display:flex}
+.sources-head{display:flex;align-items:center;justify-content:space-between;
+  padding:14px 18px;border-bottom:1px solid var(--line);flex:none}
+.sources-head h4{margin:0;font-size:15px;font-weight:600;color:var(--fg)}
+.sources-close{background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;
+  line-height:1;padding:0 2px}
+.sources-close:hover{color:var(--fg)}
+#sources-list{flex:1;overflow:auto;padding:6px 18px 24px}
+.source-item{padding:14px 0 16px;border-bottom:1px solid #242428}
+.source-item:last-child{border-bottom:none}
+.source-meta{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin-bottom:6px}
+.source-domain{color:#8fa8c8}
+.source-sep{color:#4a4a50}
+.source-index{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:5px;
+  background:#2c2c31;color:#8a8a90;font-size:11.5px;line-height:20px;text-align:center}
+.source-title{font-size:15px;font-weight:600;color:var(--fg);line-height:1.45;margin-bottom:6px}
+.source-title a{color:inherit;text-decoration:none}
+.source-title a:hover{color:#8ab4ff;text-decoration:underline}
+.source-snippet{font-size:13.5px;color:#9a9aa0;line-height:1.6;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .user-msg{background:var(--card);padding:10px 15px;border-radius:14px;display:inline-block;
   margin:10px 0;max-width:78%;line-height:1.6}
 .ai-msg{margin:16px 0;line-height:1.75;font-size:15px}
@@ -78,6 +92,12 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Pi
 .thinking-body .think-done{font-size:12px;color:#6eae7e;margin-top:6px}
 /* 工具栏 */
 .toolbar{color:#5c5c62;font-size:12px;letter-spacing:5px;margin-top:12px}
+/* 答案下方「N 个网页」chip：点击展开搜索结果抽屉 */
+.sources-trigger{display:inline-flex;align-items:center;gap:6px;margin-top:14px;
+  border:1px solid #2e2e33;border-radius:16px;padding:5px 14px;font-size:13px;color:#c9c9cd;
+  cursor:pointer;background:transparent}
+.sources-trigger:hover{border-color:#4a4a52;color:#fff}
+.sources-trigger .cnt{font-weight:600;color:#e8e8ec}
 #loading{padding:0 40px;color:var(--muted);font-size:13px}
 #captcha{margin:0 40px;border:1px solid #b3403a;color:#e66;background:#2a1513;
   border-radius:10px;padding:12px 16px}
@@ -104,10 +124,13 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Pi
   <div id="main-col">
     <div id="content-row">
       <div id="messages"></div>
-      <aside id="sources">
-        <h4>引用来源</h4>
-        <div id="sources-list"></div>
-      </aside>
+    </div>
+    <div id="sources-panel">
+      <div class="sources-head">
+        <h4>搜索结果</h4>
+        <button class="sources-close" id="sources-close">✕</button>
+      </div>
+      <div id="sources-list"></div>
     </div>
     <div id="loading" class="typing" style="display:none">DeepSeek 正在思考…</div>
     <div id="composer">
@@ -195,6 +218,19 @@ function renderAI(box, msg){
   const p=document.createElement('div'); p.className='answer-text'; p.textContent=msg.answer;
   d.appendChild(p);
 
+  // 「N 个网页」chip：点击展开右侧搜索结果抽屉（对齐 DeepSeek）
+  if(msg.sourcesLen){
+    const chip=document.createElement('div'); chip.className='sources-trigger';
+    chip.innerHTML='<span>🔗</span><span class="cnt">'+msg.sourcesLen+'</span><span>个网页</span>';
+    chip.onclick=()=>{
+      const panel=document.getElementById('sources-panel');
+      panel.classList.add('open');
+      const c=cur();
+      if(c) renderSources(c.sources);
+    };
+    d.appendChild(chip);
+  }
+
   // 工具栏
   const tl=document.createElement('div'); tl.className='toolbar';
   tl.textContent='⧉  ↻  👍  👎  🔊  ➦  📋';
@@ -205,13 +241,18 @@ function renderAI(box, msg){
 function renderSources(list){
   const el=document.getElementById('sources-list');
   el.innerHTML='';
-  (list||[]).forEach(s=>{
+  (list||[]).forEach((s,i)=>{
     const it=document.createElement('div'); it.className='source-item';
     it.innerHTML =
-      '<div class="source-domain">'+s.domain+'</div>' +
+      '<div class="source-meta">' +
+        '<span>🔗</span>' +
+        '<span class="source-domain">'+s.domain+'</span>' +
+        '<span class="source-sep">|</span>' +
+        '<span class="source-date">'+s.date+'</span>' +
+        '<span class="source-index">'+(i+1)+'</span>' +
+      '</div>' +
       '<div class="source-title"><a href="'+s.url+'">'+s.title+'</a></div>' +
-      '<div class="source-snippet">'+s.snippet+'</div>' +
-      '<div class="source-date">['+s.date+']</div>';
+      '<div class="source-snippet">'+s.snippet+'</div>';
     el.appendChild(it);
   });
 }
@@ -229,9 +270,12 @@ function render(){
       renderAI(box, m);
     }
   }
-  renderSources(c.sources);
   box.parentElement.scrollTop=box.parentElement.scrollHeight;
 }
+
+document.getElementById('sources-close').onclick = () => {
+  document.getElementById('sources-panel').classList.remove('open');
+};
 
 const input=document.getElementById('input');
 const sendBtn=document.getElementById('send-btn');
@@ -246,18 +290,28 @@ document.querySelectorAll('.mode-btn').forEach(b=>{
   };
 });
 
-// 生成 mock 引用来源（模拟秘塔搜索到的 N 条结果）
+// 生成 mock 引用来源（模拟搜索到的 N 条结果）
+const SRC_DOMAINS=['Cntestec','安全内参','API7.ai','shuttleai.com','知乎','CSDN','掘金','docs.python.org',
+                   'github.com','stackoverflow.com','cnblogs.com','juejin.cn'];
+const SRC_TITLES=[
+  'loading','Preventing API Scraping and Abuse: Identity, Behavioral Signals, and Rate Controls',
+  'The ShuttleAI API Abuse System','稳定运行三个月后，我们验证了这版OpenAI风控术',
+  '行为检测：设备标识符与风控实现','DeepSeek 联网搜索架构解析',
+  'Prefix Caching 原理与实践','How Gateway Rate Limiting Works',
+];
 function genSources(query, n){
   const out=[];
   for(let i=0;i<n;i++){
-    const d='example'+i+'.com';
+    const d=SRC_DOMAINS[i%SRC_DOMAINS.length];
+    const y=2026, mo=String((i%9)+1).padStart(2,'0'), dd=String((i*3%27)+1).padStart(2,'0');
     out.push({
       domain: d,
       url: 'https://'+d+'/page/'+i,
-      title: query+' 来源'+(i+1),
-      snippet: query+' 的第'+(i+1)+'条摘要：这是关于「'+query+'」的一段说明文字，' +
-               '用于估算检索注入长度。' + '内容填充填充填充填充填充填充填充。'.repeat(3),
-      date: '2025-'+String((i%12)+1).padStart(2,'0')+'-01',
+      title: SRC_TITLES[i%SRC_TITLES.length] + (i? '（'+query+' 相关）':''),
+      snippet: '## 行为检测 主要指账号在调用系统时的会话特征与并发模式。设备标识符 (installation_id) 异常：' +
+               '在4月6日的 commit 中，引入了 installation_id 作为设备的唯一硬标识。' +
+               '这一段摘要用于估算检索注入长度，用于验证 ' + query + ' 的相关资料。',
+      date: y+'/'+mo+'/'+dd,
     });
   }
   return out;
