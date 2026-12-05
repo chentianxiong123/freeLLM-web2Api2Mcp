@@ -127,7 +127,8 @@ _LOG_LOCK = threading.Lock()
 
 def _log_task(tid: str, platform: str, status: str,
               *, tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
-              duration_ms: int = 0, consumer: str = "") -> None:
+              duration_ms: int = 0, consumer: str = "",
+              thinking_tokens: int = 0, sources_count: int = 0) -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
             "task_id": tid, "platform": platform,
@@ -135,6 +136,8 @@ def _log_task(tid: str, platform: str, status: str,
             "tokens_in": tokens_in, "tokens_out": tokens_out,
             "cached_tokens": cached_tokens, "duration_ms": duration_ms,
             "consumer": consumer,  # 下游身份（token/名字），用于区分是谁在调
+            "thinking_tokens": thinking_tokens,  # 思考区（OpenAI reasoning_tokens）
+            "sources_count": sources_count,      # 引用来源条数（检索注入的信号）
         })
         del _LOG[_LOG_MAX:]
 
@@ -159,16 +162,20 @@ def estimate_tokens(text: str) -> int:
 
 def log_task(platform: str, status: str,
              tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
-             duration_ms: int = 0, consumer: str = "") -> str:
-    """记一条**用量日志**（每次调用一条，字段对齐 chat-clone 的 usage_log）。
+             duration_ms: int = 0, consumer: str = "",
+             thinking_tokens: int = 0, sources_count: int = 0) -> str:
+    """记一条**用量日志**（每次调用一条，字段对齐 OpenAI usage，见 docs/token-accounting.md）。
 
-    tokens_in = 总输入（含缓存），tokens_out = 输出，cached_tokens = 前缀缓存命中，
-    duration_ms = 耗时。不存提示词/详情文本（省空间）。
+    tokens_in = 总输入（含缓存），tokens_out = 输出（含思考区），
+    cached_tokens = 前缀缓存命中，thinking_tokens = 思考区，
+    sources_count = 引用来源条数（检索注入的信号）。
+    不存提示词/详情文本（省空间）。
     """
     tid = uuid.uuid4().hex[:12]
     _log_task(tid, platform, status,
               tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached_tokens,
-              duration_ms=duration_ms, consumer=consumer)
+              duration_ms=duration_ms, consumer=consumer,
+              thinking_tokens=thinking_tokens, sources_count=sources_count)
     _persist_log()
     return tid
 
@@ -182,8 +189,10 @@ def _empty_usage() -> dict:
     return {
         "message_count": 0,     # 消息数（每次调用 +1）
         "tokens_in": 0,         # 总输入（含缓存部分）
-        "tokens_out": 0,        # 输出
+        "tokens_out": 0,        # 输出（结果区 + 思考区）
         "cached_tokens": 0,    # 前缀缓存命中（历史部分，上游复用）
+        "thinking_tokens": 0,   # 思考区累计（OpenAI reasoning_tokens）
+        "retrieved_tokens": 0,  # 检索注入累计（引用来源估算）
         "by_platform": {},
         "history": {},          # consumer:platform → 累积 token
     }
@@ -229,23 +238,32 @@ def prune_orphan_history() -> int:
 
 
 def record_call(platform: str, consumer: str, prompt: str, answer: str,
-                *, ok: bool = True, is_real: bool = True,
-                duration_ms: int = 0) -> None:
-    """一次调用的完整记账：算 token 账 + 记一条日志 + 累加总账（落盘）。
+                *, ok: bool = True,
+                duration_ms: int = 0,
+                thinking: str = "",
+                sources: list[dict] | None = None) -> None:
+    """一次调用的完整记账（口径对齐 OpenAI usage，见 docs/token-accounting.md）。
 
-    **前缀缓存口径**（跟老分支一致，缓存是上游做的，我们只记账）：
-      cached    = history_before（历史部分，上游前缀缓存复用）
-      tokens_in = cached + 本轮新问题
-      tokens_out = 本轮答案
-      会话历史推进：history += 新输入 + 输出（下次调用的 cached 就是它）
-    is_real=False（我方缓存命中、没访问上游）：账照记，但 history 不推进。
+      cached       = history_before（历史前缀，上游复用）
+      new_input    = 提示词 + 检索注入（retrieved_tokens）
+      tokens_in    = cached + new_input
+      tokens_out   = 结果区 + 思考区（thinking_tokens）
+      history     += new_input + tokens_out   ← 下一轮全部成为历史
+    **只有真实访问上游的调用才走这里**（本项目无本地缓存，每次调用都打上游）。
     """
     key = f"{consumer}:{platform}"
     history_before = usage_stats().get("history", {}).get(key, 0)
-    new_input = estimate_tokens(prompt) if prompt else 0
+    # 思考区 → 输出的一部分（reasoning_tokens）
+    thinking_tokens = estimate_tokens(thinking) if thinking else 0
+    # 引用来源 → 输入的一部分（检索注入，不进 cached）
+    retrieved_tokens = sum(
+        estimate_tokens(s.get("snippet", "") or "") + estimate_tokens(s.get("title", "") or "")
+        for s in (sources or [])
+    )
+    new_input = (estimate_tokens(prompt) if prompt else 0) + retrieved_tokens
     cached = history_before
     tokens_in = cached + new_input
-    tokens_out = estimate_tokens(answer) if answer else 0
+    tokens_out = (estimate_tokens(answer) if answer else 0) + thinking_tokens
 
     try:
         _USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -256,21 +274,24 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
             u["tokens_in"] += tokens_in
             u["tokens_out"] += tokens_out
             u["cached_tokens"] += cached
+            u["thinking_tokens"] += thinking_tokens
+            u["retrieved_tokens"] += retrieved_tokens
             per = u["by_platform"].setdefault(platform, {
                 "message_count": 0, "tokens_in": 0, "tokens_out": 0, "cached_tokens": 0})
             per["message_count"] += 1
             per["tokens_in"] += tokens_in
             per["tokens_out"] += tokens_out
             per["cached_tokens"] += cached
-            if is_real:
-                u["history"][key] = history_before + new_input + tokens_out
+            # 本轮新增的对话内容（提示词+检索+输出）全部进 history → 下一轮是 cached
+            u["history"][key] = history_before + new_input + tokens_out
             _USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:  # noqa: BLE001 - 统计失败不影响主流程
         pass
 
     log_task(platform, "done" if ok else "error",
              tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached,
-             duration_ms=duration_ms, consumer=consumer)
+             duration_ms=duration_ms, consumer=consumer,
+             thinking_tokens=thinking_tokens, sources_count=len(sources or []))
 
 
 def task_log() -> list[dict]:

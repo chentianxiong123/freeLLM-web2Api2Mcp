@@ -179,14 +179,22 @@ class AsyncWebDriver:
     # -- 完成判定 ------------------------------------------------------
 
     async def _generating(self) -> bool:
-        """生成中：生成元素存在且可见（完成即移除/隐藏，不存在不算）。"""
+        """生成中：存在**可见**的生成元素。
+
+        不能只看 `.first`：页面里常有常驻隐藏的 loading 元素排在前面，
+        真生成中的那个在后面。必须“任一匹配元素可见”才算。
+        """
         if not self.p.generating_selector:
             return False
         try:
-            loc = self.page.locator(self.p.generating_selector).first
-            if await loc.count() == 0:
-                return False
-            return await loc.is_visible()
+            locs = self.page.locator(self.p.generating_selector)
+            for i in range(await locs.count()):
+                try:
+                    if await locs.nth(i).is_visible():
+                        return True
+                except Exception:  # noqa: BLE001 - 元素可能已 detach
+                    continue
+            return False
         except Exception:  # noqa: BLE001
             return False
 
@@ -223,13 +231,107 @@ class AsyncWebDriver:
         text = re.sub(r"[（(]\s*[)）]", "", text)
         return text
 
+    # -- 思考区 / 引用来源（对齐 OpenAI reasoning + 检索注入）-----------
+
+    async def get_thinking(self) -> str:
+        """抓思考区文本（对齐 OpenAI `completion_tokens_details.reasoning_tokens`）。
+
+        思考区默认折叠时先展开再读（折叠元素的 inner_text 为空）。
+        取最后一条思考区（最新一轮的回答）。
+        """
+        if not self.p.thinking_selector:
+            return ""
+        try:
+            boxes = self.page.locator(self.p.thinking_selector)
+            if await boxes.count() == 0:
+                return ""
+            box = boxes.last
+            body_sel = self.p.thinking_body_selector or ""
+            if self.p.thinking_toggle_selector and body_sel:
+                body = box.locator(body_sel).first
+                if await body.count() and not await body.is_visible():
+                    toggle = box.locator(self.p.thinking_toggle_selector).first
+                    if await toggle.count():
+                        await toggle.click()
+                        await self.page.wait_for_timeout(200)
+            sel = body_sel or self.p.thinking_selector
+            loc = box.locator(sel).first if body_sel else box
+            if await loc.count() == 0:
+                return ""
+            return self._normalize(await loc.inner_text())
+        except Exception:  # noqa: BLE001 - 思考区取不到不阻断回答
+            return ""
+
+    async def get_sources(self) -> list[dict]:
+        """抓引用来源（url/title/snippet/date）。
+
+        来源不参与回答正文（避免上下文膨胀）；用途两个：
+        ① 估算检索注入长度 → tokens_in 的 new_input 部分
+        ② 回调给调用方，供下游核验事实
+        """
+        if not self.p.sources_item_selector:
+            return []
+        fields = self.p.source_fields or {}
+        out: list[dict] = []
+        try:
+            items = self.page.locator(self.p.sources_item_selector)
+            for i in range(await items.count()):
+                it = items.nth(i)
+                rec: dict = {}
+                for field, sel in fields.items():
+                    if not sel:
+                        continue
+                    try:
+                        sub = it.locator(sel).first
+                        if await sub.count() == 0:
+                            continue
+                        if field == "title":
+                            a = it.locator(f"{sel} a, a").first
+                            if await a.count():
+                                rec["url"] = await a.get_attribute("href") or ""
+                                rec["title"] = (await a.inner_text()).strip()
+                            else:
+                                rec["title"] = await sub.inner_text()
+                        else:
+                            rec[field] = await sub.inner_text()
+                    except Exception:  # noqa: BLE001
+                        continue
+                if rec:
+                    out.append(rec)
+        except Exception:  # noqa: BLE001
+            return []
+        return out
+
+    async def _answer_text(self) -> str:
+        """配了 answer_selector 时直接取结果区（思考区/toggle/工具栏都不混进来）。
+
+        不配则回退到「从消息区切 prompt」的老逻辑。
+        """
+        sel = self.p.answer_selector
+        if not sel:
+            return ""
+        try:
+            loc = self.page.locator(sel)
+            if await loc.count() == 0:
+                return ""
+            return self._normalize(await loc.last.inner_text())
+        except Exception:  # noqa: BLE001
+            return ""
+
     async def _detect_captcha(self) -> bool:
-        """安全验证：出现且可见才算（常驻隐藏元素不误判）。"""
+        """安全验证：出现且可见才算（常驻隐藏元素不误判）。
+
+        与 _generating 同理：不能只看 `.first`，要“任一匹配元素可见”。
+        """
         for sel in CAPTCHA_SELECTORS:
             try:
-                loc = self.page.locator(sel).first
-                if await loc.count() > 0 and await loc.is_visible():
-                    return True
+                locs = self.page.locator(sel)
+                for i in range(await locs.count()):
+                    try:
+                        if await locs.nth(i).is_visible():
+                            return True
+                    except Exception:  # noqa: BLE001
+                        continue
             except Exception:  # noqa: BLE001
                 continue
         return False
@@ -261,7 +363,6 @@ class AsyncWebDriver:
                 # 回答区只回显了 prompt 本身（用户消息）：还没回答，继续等
                 if self._normalize(txt).strip() == self._normalize(prompt).strip():
                     continue
-                ans = self._extract_answer(txt, prompt)
                 gen = await self._generating()
                 if gen:
                     saw_gen = True
@@ -274,7 +375,11 @@ class AsyncWebDriver:
                     self.p.fallback_stable_rounds or FALLBACK_STABLE
                 )
                 if stable >= need:
-                    return ans
+                    # 有结果区选择器时直接返回它（不做 prompt 切分，避免切掉回答里回显的问题）
+                    direct = await self._answer_text()
+                    if direct:
+                        return direct[: self.p.answer_max_len]
+                    return self._extract_answer(txt, prompt)
             await asyncio.sleep(POLL)
         raise TimeoutError("等待回答超时")
 

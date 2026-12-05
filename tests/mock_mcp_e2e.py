@@ -47,21 +47,17 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
     return {
         "name": "MockDeepSeek（测试）",
         "url": mock_url + suffix,
-        "verified": True,
         "input_selector": "#input",
         "pick_largest_input": False,
         "open_new_chat": True,
         "new_chat_button_text": "开启新对话",
         "new_chat_shortcut": "",
         "send_selector": "#send-btn",
-        "send_enter": False,
         "message_list_selector": "#messages",
         "exclude_selectors": [".toolbar"],
         "generating_selector": "[class*=\"typing\"]",
         "anchor_normalize": True,
         "answer_max_len": 4000,
-        "supports_image": False,
-        "genimage_prefix": "",
         "fallback_stable_rounds": 2,
         "headless": True,
         "ready_selector": "#input",
@@ -69,10 +65,18 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
         "conversation_url_fmt": "{base}/a/chat/s/{id}",
         "logged_in_selector": "#avatar",
         "logged_out_selector": "#login-btn",
-        "answer_selector": "",
-        "extra": {},
+        "answer_selector": ".answer-text",
+        "thinking_selector": ".thinking",
+        "thinking_toggle_selector": ".thinking-toggle",
+        "thinking_body_selector": ".thinking-body",
+        "sources_item_selector": ".source-item",
+        "source_fields": {
+            "domain": ".source-domain",
+            "title": ".source-title",
+            "snippet": ".source-snippet",
+            "date": ".source-date",
+        },
         "last_message_only": False,
-        "capability": ["chat", "search", "research"],
     }
 
 
@@ -150,12 +154,12 @@ async def mcp_flow() -> None:
             assert any(x.get("consumer") == token for x in sp), "旧绑定被删了"
             print(f"⑥ 重新握手 → {p2}（轮换，旧绑定保留）✓")
 
-            # ⑦ 缓存命中：同 token 同问「苹果是什么」→ 秒回缓存
+            # ⑦ 重复提问：无本地缓存，每次都真打上游（回答一致，但确实访问了上游）
             t0 = time.time()
             a1c = txt(await s.call_tool("web_search", {"query": "苹果是什么", "token": token}))
             dt = time.time() - t0
-            assert a1c == a1, f"缓存命中应返回同样的回答: {a1c!r} != {a1!r}"
-            print(f"⑦ 缓存命中 [{dt:.2f}s] 同回答 ✓")
+            assert a1c == a1, f"同问应返回同样的回答: {a1c!r} != {a1!r}"
+            print(f"⑦ 重复提问 [{dt:.2f}s] 真打上游，同回答 ✓")
 
             # ⑧ 研究分槽：web_research → research 槽填充（和 search 分开）
             r1 = txt(await s.call_tool("web_research", {"topic": "量子纠缠", "token": token}))
@@ -177,7 +181,18 @@ async def mcp_flow() -> None:
             print(f"⑨ 用量日志 {len(mine_t)} 条 ✓（含 token 账）")
             print("   ", [(x["platform"], x["tokens_in"], x["tokens_out"], x["cached_tokens"]) for x in mine_t][:4])
 
-    print("\n✅ 全链路通过：mock 网站自测（握手→提问→续接→重绑→缓存→分槽→用量）")
+            # ⑩ OpenAI 口径：思考区计入输出（reasoning），引用来源计入输入（检索注入）
+            assert any(r.get("thinking_tokens", 0) > 0 for r in mine_t), \
+                f"思考区应计入 tokens_out: {mine_t}"
+            assert all(r.get("sources_count", 0) > 0 for r in mine_t), \
+                f"引用来源应被抓到: {mine_t}"
+            usage = json.load(urllib.request.urlopen(f"{BASE}/api/usage", timeout=10))
+            assert usage.get("thinking_tokens", 0) > 0, usage
+            assert usage.get("retrieved_tokens", 0) > 0, usage
+            print(f"⑩ OpenAI 口径 ✓ thinking={usage['thinking_tokens']} "
+                  f"retrieved={usage['retrieved_tokens']}")
+
+    print("\n✅ 全链路通过：mock 网站自测（握手→提问→续接→重绑→重复提问→分槽→用量）")
 
 
 def main() -> int:

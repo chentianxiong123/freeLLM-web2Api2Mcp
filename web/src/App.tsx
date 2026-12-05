@@ -174,7 +174,9 @@ function TasksPanel({ tasks, usage, plats, refresh }: {
               <ArrowDownRight className="h-4 w-4 text-emerald-500" />
             </div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_out)}</div>
-            <div className="text-xs text-muted-foreground">模型生成的 token</div>
+            <div className="text-xs text-muted-foreground">
+              模型生成的 token · 含思考区 <span className="text-emerald-500">{n(usage?.thinking_tokens)}</span>
+            </div>
           </CardContent>
         </Card>
         <Card>
@@ -184,7 +186,10 @@ function TasksPanel({ tasks, usage, plats, refresh }: {
               <ArrowUpRight className="h-4 w-4 text-sky-500" />
             </div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_in)}</div>
-            <div className="text-xs text-muted-foreground">含前缀缓存 · 其中新增 <span className="text-sky-500">{n(newInput)}</span></div>
+            <div className="text-xs text-muted-foreground">
+              含前缀缓存 · 其中新增 <span className="text-sky-500">{n(newInput)}</span>
+              {usage?.retrieved_tokens ? <> · 检索 <span className="text-sky-500">{n(usage.retrieved_tokens)}</span></> : null}
+            </div>
           </CardContent>
         </Card>
         <Card>
@@ -322,7 +327,7 @@ function TestAsk({ plats }: { plats: Platform[] }) {
   const [platform, setPlatform] = useState('')
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
-  const [out, setOut] = useState<{ answer: string; platform: string; cid: string; cached: boolean } | null>(null)
+  const [out, setOut] = useState<{ answer: string; platform: string; cid: string } | null>(null)
   const [err, setErr] = useState('')
 
   const run = async () => {
@@ -341,7 +346,6 @@ function TestAsk({ plats }: { plats: Platform[] }) {
             answer: t.result?.answer ?? '',
             platform: t.result?.platform ?? platform,
             cid: t.result?.conversation_id ?? '',
-            cached: !!t.result?.cached,
           })
           done = true
         } else if (t.status === 'error') {
@@ -392,7 +396,7 @@ function TestAsk({ plats }: { plats: Platform[] }) {
         {out && (
           <div className="rounded-md border bg-muted/30 p-3 text-sm">
             <div className="mb-1 text-xs text-muted-foreground">
-              {out.platform} · {out.cached ? '缓存命中' : `cid: ${out.cid || '—'}`}
+              {out.platform} · cid: {out.cid || '—'}
             </div>
             <div className="whitespace-pre-wrap">{out.answer}</div>
           </div>

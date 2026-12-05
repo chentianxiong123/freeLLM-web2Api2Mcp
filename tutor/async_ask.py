@@ -57,21 +57,15 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     consumer 为下游身份（token 派生），绑定持久会话。
     model 为平台模型/模式（如秘塔 简洁/深入），可空=平台默认。
     timeout 为等待答案秒数（服务级：search 短 / research 长）。
-    返回 {"answer", "conversation_id", "platform", "cached"}。
+    返回 {"answer", "conversation_id", "platform"}。
+
+    **没有本地缓存**：每次都真实访问上游，账 = 上游真实消耗。
     """
     if not prompt.strip():
         raise ValueError("prompt 不能为空")
 
     d = scheduler.route(consumer, platform, prompt,
                         enabled=_enabled_map(), weights={})
-    if d.cached:
-        # 我方缓存命中：没访问上游。账照记（cached 仍等于历史，口径一致），
-        # 但 history 不推进（上游会话确实没变长），下次真问时 cached 不虚高。
-        tasks.record_call(d.platform, consumer, prompt, d.answer,
-                          ok=True, is_real=False)
-        return {"answer": d.answer, "conversation_id": d.conversation_id,
-                "platform": d.platform, "cached": True}
-
     platform = d.platform
     t0 = time.time()
     hub = BrowserHub.instance()
@@ -99,23 +93,27 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             await drv.set_model(model)
             await drv.send(prompt)
             answer = await drv.wait_answer(prompt, timeout=timeout)
+            # 思考区（输出的一部分）+ 引用来源（输入的一部分）
+            thinking = await drv.get_thinking()
+            sources = await drv.get_sources()
             result_cid = cid or await drv.current_cid()
             result_url = page.url
 
-            scheduler.commit(consumer, platform, prompt, answer)
+            scheduler.commit(platform)
             if result_cid:
                 sessions.pool.bind(consumer, session, result_cid, result_url,
                                    platform=platform)
             sysapi.notify(platform, True)
             # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,
-                              is_real=True, duration_ms=int((time.time() - t0) * 1000))
+                              duration_ms=int((time.time() - t0) * 1000),
+                              thinking=thinking, sources=sources)
             return {"answer": answer, "conversation_id": result_cid,
-                    "platform": platform, "cached": False}
+                    "platform": platform}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)
             # 失败也算输入：上游确实被问了（秘塔已算过），输出为 0
-            tasks.record_call(platform, consumer, prompt, "", ok=False, is_real=True,
+            tasks.record_call(platform, consumer, prompt, "", ok=False,
                               duration_ms=int((time.time() - t0) * 1000))
             raise

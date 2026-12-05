@@ -67,8 +67,8 @@ def test_record_call_cached_grows_with_history(tmp_path, monkeypatch):
     assert 0 <= s["cache_hit_rate"] <= 1
 
 
-def test_record_call_cache_hit_does_not_advance_history(tmp_path, monkeypatch):
-    """我方缓存命中（is_real=False）：账照记，但会话历史不推进。"""
+def test_record_call_history_always_advances(tmp_path, monkeypatch):
+    """每次调用都真打上游 → history 必然推进（无本地缓存分支）。"""
     import tutor.tasks as T
 
     monkeypatch.setattr(T, "_USAGE_FILE", tmp_path / "usage.json")
@@ -77,7 +77,34 @@ def test_record_call_cache_hit_does_not_advance_history(tmp_path, monkeypatch):
 
     T.record_call("metaso", "c1", "问题一", "答案一")
     h1 = T.usage_history("c1", "metaso")
-    T.record_call("metaso", "c1", "问题一", "答案一", is_real=False)   # 同问命中
-    assert T.usage_history("c1", "metaso") == h1     # 历史不增长
-    # 但账照记：命中那轮的 cached 等于当时的历史
-    assert T.task_log()[0]["cached_tokens"] == h1
+    assert h1 > 0
+
+    T.record_call("metaso", "c1", "问题一", "答案一")   # 同问也真打上游
+    h2 = T.usage_history("c1", "metaso")
+    assert h2 > h1          # 历史推进
+    assert T.task_log()[0]["cached_tokens"] == h1  # 本轮 cached = 上轮结束时的历史
+
+
+def test_record_call_thinking_and_sources(tmp_path, monkeypatch):
+    """思考区计入输出（reasoning）；引用来源计入输入（检索注入）。"""
+    import tutor.tasks as T
+
+    monkeypatch.setattr(T, "_USAGE_FILE", tmp_path / "usage.json")
+    monkeypatch.setattr(T, "_LOG_FILE", tmp_path / "tasks.json")
+    T._LOG.clear()
+
+    T.record_call("metaso", "c1", "问题", "答案",
+                  thinking="搜索到15条结果。" + "推理" * 50,
+                  sources=[{"title": "标题", "snippet": "摘要" * 50,
+                            "url": "https://x.com", "date": "2025-01-01"}])
+    log = T.task_log()[0]
+    assert log["thinking_tokens"] > 0        # 思考区 → 输出
+    assert log["sources_count"] == 1
+
+    s = T.usage_stats()
+    assert s["thinking_tokens"] == log["thinking_tokens"]
+    assert s["retrieved_tokens"] > 0         # 引用来源 → 输入
+    # 检索注入只在新输入里，不进 cached（cached = 纯历史）
+    assert log["cached_tokens"] == 0
+    assert log["tokens_in"] > log["cached_tokens"]
+

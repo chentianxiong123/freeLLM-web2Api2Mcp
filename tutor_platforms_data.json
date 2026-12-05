@@ -2,14 +2,12 @@
  "doubao": {
   "name": "豆包",
   "url": "https://www.doubao.com/chat/",
-  "verified": false,
   "input_selector": "[contenteditable=\"true\"]",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "send_enter": true,
   "message_list_selector": "[class*=\"message-list\"]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
@@ -18,35 +16,24 @@
   "generating_selector": "[class*=\"loading\" i]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
-  "supports_image": true,
-  "genimage_prefix": "生成图片：",
   "fallback_stable_rounds": 0,
-  "image_referer": "https://www.doubao.com/chat/",
-  "image_id_pattern": "/rc_gen_image/([^?~]+)",
-  "image_strip_pattern": "~tplv-",
   "headless": null,
   "ready_selector": "[contenteditable=\"true\"]",
   "conversation_id_pattern": "/chat/(\\d+)",
   "conversation_url_fmt": "{base}/{id}",
   "logged_in_selector": "img[src*=\"avatar\" i]",
   "logged_out_selector": "text=登录",
-  "answer_selector": "",
-  "extra": {},
-  "capability": [
-   "chat"
-  ]
+  "answer_selector": ""
  },
  "deepseek": {
   "name": "DeepSeek",
   "url": "https://chat.deepseek.com/",
-  "verified": false,
   "input_selector": "textarea",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "send_enter": true,
   "message_list_selector": "[class*=\"ds-virtual-list-visible-items\"]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
@@ -55,35 +42,24 @@
   "generating_selector": "[class*=\"loading\" i]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
-  "supports_image": false,
-  "genimage_prefix": "",
   "fallback_stable_rounds": 3,
-  "image_referer": "",
-  "image_id_pattern": "/rc_gen_image/([^?~]+)",
-  "image_strip_pattern": "~tplv-",
   "headless": null,
   "ready_selector": "textarea",
   "conversation_id_pattern": "/a/chat/s/([0-9a-f-]+)",
   "conversation_url_fmt": "{base}/a/chat/s/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
-  "answer_selector": "",
-  "extra": {},
-  "capability": [
-   "chat"
-  ]
+  "answer_selector": ""
  },
  "kimi": {
   "name": "Kimi",
   "url": "https://www.kimi.com/",
-  "verified": false,
   "input_selector": "[contenteditable=\"true\"]",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "send_enter": true,
   "message_list_selector": "[class*=\"chat-content-container\"]",
   "exclude_selectors": [
    "[class*=\"segment-user-action\"]",
@@ -93,36 +69,24 @@
   "generating_selector": "[class*=\"core-spiral-loading\"]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
-  "supports_image": false,
-  "genimage_prefix": "",
   "fallback_stable_rounds": 0,
-  "image_referer": "",
-  "image_id_pattern": "/rc_gen_image/([^?~]+)",
-  "image_strip_pattern": "~tplv-",
   "headless": null,
   "ready_selector": "[contenteditable=\"true\"]",
   "conversation_id_pattern": "/chat/([0-9a-f-]+)",
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
-  "answer_selector": "",
-  "extra": {},
-  "capability": [
-   "chat",
-   "search"
-  ]
+  "answer_selector": ""
  },
  "qwen": {
   "name": "通义千问",
   "url": "https://www.qianwen.com/",
-  "verified": false,
   "input_selector": "[contenteditable=\"true\"]",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "send_enter": true,
   "message_list_selector": "[class*=\"message-list-content-container\"]",
   "exclude_selectors": [
    "script",
@@ -132,35 +96,24 @@
   "generating_selector": "[class*=\"loading\" i]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
-  "supports_image": true,
-  "genimage_prefix": "生成图片：",
   "fallback_stable_rounds": 3,
-  "image_referer": "https://www.qianwen.com/chat/",
-  "image_id_pattern": "/rc_gen_image/([^?~]+)",
-  "image_strip_pattern": "~tplv-",
   "headless": null,
   "ready_selector": "[contenteditable=\"true\"]",
   "conversation_id_pattern": "/chat/([0-9a-f]+)",
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
-  "answer_selector": "",
-  "extra": {},
-  "capability": [
-   "chat"
-  ]
+  "answer_selector": ""
  },
  "zhipu": {
   "name": "智谱清言",
   "url": "https://chatglm.cn/",
-  "verified": false,
   "input_selector": "textarea",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "send_enter": true,
   "message_list_selector": "[class*=\"chat-list__message-row\" i]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
@@ -169,12 +122,7 @@
   "generating_selector": "[class*=\"loading\" i]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
-  "supports_image": true,
-  "genimage_prefix": "生成图片：",
   "fallback_stable_rounds": 4,
-  "image_referer": "https://chatglm.cn/main/alltoolsdetail",
-  "image_id_pattern": "/rc_gen_image/([^?~]+)",
-  "image_strip_pattern": "~tplv-",
   "headless": null,
   "ready_selector": "textarea",
   "conversation_id_pattern": "cid=([0-9a-f]+)",
@@ -182,24 +130,17 @@
   "logged_in_selector": "[class*=\"sidebar-avatar\"]",
   "logged_out_selector": "",
   "answer_selector": "",
-  "extra": {},
-  "last_message_only": true,
-  "capability": [
-   "chat",
-   "search"
-  ]
+  "last_message_only": true
  },
  "yuanbao": {
   "name": "腾讯元宝",
   "url": "https://yuanbao.tencent.com/",
-  "verified": false,
   "input_selector": "[contenteditable=\"true\"]",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "send_enter": true,
   "message_list_selector": "[class*=\"agent-chat__list\"]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
@@ -208,45 +149,30 @@
   "generating_selector": "[class*=\"is-generat\"]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
-  "supports_image": true,
-  "genimage_prefix": "生成图片：",
   "fallback_stable_rounds": 0,
-  "image_referer": "https://yuanbao.tencent.com/chat/",
-  "image_id_pattern": "/rc_gen_image/([^?~]+)",
-  "image_strip_pattern": "~tplv-",
   "headless": null,
   "ready_selector": "[contenteditable=\"true\"]",
   "conversation_id_pattern": "/chat/([^/]+)",
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "[class*=\"yb-common-nav__ft__avatar\"]",
   "logged_out_selector": "",
-  "answer_selector": "",
-  "extra": {},
-  "capability": [
-   "chat"
-  ]
+  "answer_selector": ""
  },
  "metaso": {
   "name": "秘塔AI搜索",
   "url": "https://metaso.cn/",
-  "verified": true,
   "input_selector": "textarea",
   "pick_largest_input": false,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "",
   "send_selector": "",
-  "send_enter": true,
   "message_list_selector": "[class*=\"markdown-body\" i]",
   "exclude_selectors": [],
   "generating_selector": "",
   "anchor_normalize": true,
   "answer_max_len": 6000,
-  "supports_image": true,
-  "genimage_prefix": "生成图片：",
   "fallback_stable_rounds": 4,
-  "image_referer": "https://metaso.cn/",
-  "image_id_pattern": "/rc_gen_image/([^?~]+)",
   "headless": null,
   "ready_selector": "textarea",
   "conversation_id_pattern": "(?:conversationId=|/chat/)(\\d+)",
@@ -254,13 +180,7 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录/注册",
   "answer_selector": "",
-  "extra": {
-   "arch": "search"
-  },
   "last_message_only": true,
-  "capability": [
-   "search"
-  ],
   "models": {
    "list": [
     "简洁",

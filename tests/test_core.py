@@ -58,9 +58,16 @@ def test_provider_fields():
     ps = load_providers()
     assert ps["deepseek"].input_selector == "textarea"
     assert ps["doubao"].input_selector == '[contenteditable="true"]'
-    assert ps["doubao"].supports_image is True
     assert ps["deepseek"].conversation_id_pattern
-    assert ps["doubao"].genimage_prefix == "生成图片："
+    assert ps["metaso"].models["list"] == ["简洁", "深入"]
+
+
+def test_provider_has_no_dead_fields():
+    """Provider 只保留代码真正读取的字段（声明了没人用 = 死代码）。"""
+    p = load_providers()["doubao"]
+    for dead in ("verified", "send_enter", "supports_image", "genimage_prefix",
+                 "image_referer", "image_id_pattern", "extra"):
+        assert not hasattr(p, dead), f"{dead} 是死字段，应删"
 
 
 def test_get_provider_unknown():
@@ -108,12 +115,6 @@ def test_extract_answer_missing_prompt():
 def test_normalize():
     d = WebDriver(None, load_providers()["doubao"])
     assert d._normalize("a  b\nc") == "a b c"
-
-
-def test_image_regex():
-    p = load_providers()["doubao"]
-    assert re.search(p.image_id_pattern, "https://x.com/rc_gen_image/abc~tplv-1")
-    assert not re.search(p.image_id_pattern, "https://x.com/plain.jpg")
 
 
 def test_profile_lock():

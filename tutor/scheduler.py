@@ -1,19 +1,18 @@
-"""调度核心：会话亲和 + 加权轮换 + 冷却 + 缓存路由 + 串行队列。
+"""调度核心：加权轮换 + 冷却 + 串行队列。
 
-按 CLIProxyAPI 蓝图（SessionAffinity / WeightedRoundRobin / cooldown / eligibility）+ 用户调度策略：
 - 严格串行：一次只处理一个请求（绝不并发）
-- 会话亲和：consumer+platform → conversation_id（同消费者同会话续聊）
 - 加权轮换：多供应商平滑加权轮换（降风控）
 - 冷却：平台错误（408/5xx）→ 冷却期不选该平台
-- 缓存路由：key=consumer+platform+hash(prompt) 命中直接返回（不调 LLM）
+- **无本地缓存**：本项目只统计「上游 token 实际归属」，不做答案去重。
+  本地命中 = 上游没被问 = 零消耗；凭空记账会污染账，故直接删掉。
+- 会话真相在持久会话池（tutor/sessions.py），调度器不维护会话映射
 """
 
 from __future__ import annotations
 
-import hashlib
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 # ============ 会话映射 ============
 # 唯一真相在持久会话池（tutor/sessions.py，落盘 data/sessions.json，键 consumer+会话槽）。
@@ -104,40 +103,6 @@ class Cooldown:
             return out
 
 
-# ============ 缓存路由（CacheRoute）============
-class CacheRoute:
-    """key=consumer+platform+hash(prompt) → answer，TTL。命中直接返回（不调 LLM）。"""
-
-    def __init__(self, ttl: float = 600) -> None:
-        self._ttl = ttl
-        self._m: dict[str, tuple[str, float]] = {}  # key -> (answer, ts)
-        self._lock = threading.Lock()
-
-    @staticmethod
-    def make_key(consumer: str, platform: str, prompt: str) -> str:
-        h = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
-        return f"{consumer}\x1f{platform}\x1f{h}"
-
-    def get(self, key: str) -> str | None:
-        with self._lock:
-            hit = self._m.get(key)
-            if not hit:
-                return None
-            answer, ts = hit
-            if time.time() - ts > self._ttl:
-                del self._m[key]
-                return None
-            return answer
-
-    def set(self, key: str, answer: str) -> None:
-        with self._lock:
-            self._m[key] = (answer, time.time())
-            if len(self._m) > 4096:
-                now = time.time()
-                for k in [k for k, (_, ts) in self._m.items() if now - ts > self._ttl]:
-                    del self._m[k]
-
-
 # ============ 串行队列（SerialQueue）============
 class SerialQueue:
     """严格串行：一次只执行一个任务（绝不并发）。"""
@@ -165,24 +130,25 @@ class RouteDecision:
     """调度决策结果。"""
     platform: str
     conversation_id: str = ""
-    cached: bool = False
-    answer: str = ""
 
 
 class Scheduler:
-    """调度器：缓存路由 → 会话亲和 → 平台轮换(排除冷却) → 串行执行。"""
+    """调度器：平台轮换(排除冷却) → 串行执行。
+
+    **没有本地缓存**：本项目只做「上游 token 实际归属」的统计，
+    不做答案去重——本地命中意味着上游没被问，凭空记账会污染账。
+    每次调用都真实访问上游，账 = 上游真实消耗。
+    """
 
     def __init__(
         self,
-        cache_ttl: float = 600,
         cooldown_sec: float = 300,
     ) -> None:
         self.rr = WeightedRoundRobin()
         self.cooldown = Cooldown(cooldown_sec)
-        self.cache = CacheRoute(cache_ttl)
         self.queue = SerialQueue()
 
-    # ---- 路由（选平台 + 会话亲和 + 缓存）----
+    # ---- 路由（选平台）----
     def route(
         self,
         consumer: str,
@@ -191,17 +157,7 @@ class Scheduler:
         enabled: dict[str, bool] | None = None,
         weights: dict[str, int] | None = None,
     ) -> RouteDecision:
-        """调度一个请求：
-        1) 缓存命中 → 直接返回 cached
-        2) 选平台（加权轮换，排除冷却/禁用）
-        3) 会话亲和（consumer+platform → cid 续聊）
-        """
-        # 缓存路由
-        cache_key = self.cache.make_key(consumer, platform, prompt)
-        cached = self.cache.get(cache_key)
-        if cached is not None:
-            return RouteDecision(platform, cached=True, answer=cached)
-
+        """调度一个请求：选平台（加权轮换，排除冷却/禁用）。"""
         # 选平台
         if platform == "auto":
             platform = self._pick_platform(enabled or {}, weights or {})
@@ -245,17 +201,8 @@ class Scheduler:
         return self.rr.pick(candidates)
 
     # ---- 结果回写 ----
-    def commit(
-        self,
-        consumer: str,
-        platform: str,
-        prompt: str,
-        answer: str,
-    ) -> None:
-        """执行成功后：写缓存 + 清冷却（会话映射由持久会话池负责）。"""
-        key = self.cache.make_key(consumer, platform, prompt)
-        if answer:
-            self.cache.set(key, answer)
+    def commit(self, platform: str) -> None:
+        """执行成功后：清冷却（会话映射由持久会话池负责）。"""
         self.cooldown.clear(platform)
 
     def on_error(self, platform: str, cooldown_sec: float | None = None) -> None:

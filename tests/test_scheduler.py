@@ -1,8 +1,11 @@
-"""调度核心单元测试：会话亲和/加权轮换/冷却/缓存路由/串行队列/调度器。"""
+"""调度核心单元测试：加权轮换/冷却/串行队列/调度器。
+
+**没有缓存路由测试**：本项目不做本地答案缓存（上游没被问 = 零消耗，
+凭空记账会污染账），故不存在 CacheRoute。
+"""
 import time
 
 from tutor.scheduler import (
-    CacheRoute,
     Cooldown,
     RouteDecision,
     Scheduler,
@@ -50,28 +53,6 @@ def test_cooldown_expire():
     assert not c.is_cooling("kimi")  # 到期恢复
 
 
-# ---- 缓存路由 ----
-def test_cache_route_hit():
-    cr = CacheRoute(ttl=60)
-    key = cr.make_key("c1", "deepseek", "hello")
-    assert cr.get(key) is None
-    cr.set(key, "answer-1")
-    assert cr.get(key) == "answer-1"
-
-
-def test_cache_route_ttl():
-    cr = CacheRoute(ttl=0.1)
-    key = cr.make_key("c1", "kimi", "hi")
-    cr.set(key, "a")
-    time.sleep(0.15)
-    assert cr.get(key) is None  # 过期
-
-
-def test_cache_key_isolated():
-    assert CacheRoute.make_key("c1", "a", "p") != CacheRoute.make_key("c2", "a", "p")
-    assert CacheRoute.make_key("c1", "a", "p") != CacheRoute.make_key("c1", "b", "p")
-
-
 # ---- 串行队列 ----
 def test_serial_queue():
     q = SerialQueue()
@@ -80,11 +61,13 @@ def test_serial_queue():
 
 
 # ---- 调度器 ----
-def test_scheduler_cache_route():
-    s = Scheduler(cache_ttl=60)
-    s.cache.set(s.cache.make_key("c1", "deepseek", "q"), "cached-answer")
+def test_scheduler_has_no_local_cache():
+    """本项目不做本地缓存：路由不查缓存、每次都真打上游。"""
+    s = Scheduler()
+    assert not hasattr(s, "cache")
     d = s.route("c1", "deepseek", "q")
-    assert d.cached and d.answer == "cached-answer"
+    assert d.platform == "deepseek"
+    assert not hasattr(d, "cached")
 
 
 def test_scheduler_binding_no_swap_when_cooling():
@@ -93,7 +76,6 @@ def test_scheduler_binding_no_swap_when_cooling():
     s.on_error("deepseek")  # 冷却 deepseek
     d = s.route("c1", "deepseek", "q2", enabled={"deepseek": True, "doubao": True})
     assert d.platform == "deepseek"
-    assert not d.cached
 
 
 def test_scheduler_cooldown_excludes():

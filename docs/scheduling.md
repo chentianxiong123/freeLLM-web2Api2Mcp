@@ -81,15 +81,17 @@
 - **严格串行**：平台风控最怕并发/高频异常行为 → 一次一个最稳
 - **轮询伪并发**：多个消费者不互相阻塞（都能"挂着"），但 LLM 仍一次一个
 - **会话亲和**：同消费者上下文连贯（多轮对话），且不频繁新开会话（省资源/降风控）
-- **缓存**：重复提问不重复调 LLM（省额度），命中即回
+- **无本地缓存**：重复提问也真打上游。本项目只统计「上游 token 实际归属」，
+  本地命中意味着上游零消耗，记进账就是造假（见 docs/token-accounting.md）
 
 ## 6. 实现状态（tutor/scheduler.py，CLIProxyAPI 蓝图）
 
-- [x] 缓存路由（`CacheRoute`：key=consumer+platform+hash(prompt)，TTL）
-- [x] 会话亲和（`SessionAffinity`：consumer+platform → conversation_id，TTL 回收）
 - [x] 串行队列（`SerialQueue`：全局互斥，严格一次一个）
 - [x] 轮换（`WeightedRoundRobin`：平滑加权轮换，权重>0 才参与）
 - [x] 冷却（`Cooldown`：平台错误冷却，CLIProxyAPI 蓝图）
-- [x] 调度器（`Scheduler`：route 缓存/选平台/亲和 + commit 写回 + on_error 冷却）
-- [ ] 轮询任务（task_id → 轮询结果，客户端伪并发）
-- [ ] 供应商启停 UI（enabled_map 用 verified+login，UI 开关待加）
+- [x] 调度器（`Scheduler`：route 选平台 + commit 清冷却 + on_error 冷却）
+- [x] 轮询任务（task_id → 轮询结果，客户端伪并发）
+- [x] 供应商启停 UI（enabled_map 用 login+enabled）
+- [x] ~~缓存路由（`CacheRoute`）~~ → **已删**：本地命中 = 上游零消耗，凭空记账
+- [x] ~~会话亲和（`SessionAffinity`）~~ → **已删**：与持久会话池重复，
+      且键是「平台」，同 token 的 search/research 在同一平台时会互相覆盖

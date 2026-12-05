@@ -26,18 +26,20 @@ for _d in (DATA_DIR, PROFILES_DIR, LOGS_DIR):
 
 @dataclass
 class Provider:
-    """一个网页版平台的配置（全部来自纯数据 JSON）。"""
+    """一个网页版平台的配置（全部来自纯数据 JSON）。
+
+    **只保留代码真正读取的字段**——声明了没人用的字段是死代码，
+    会让读配置的人以为它生效了。
+    """
 
     key: str = ""
     name: str = ""
     url: str = ""
-    verified: bool = False
     input_selector: str = ""
     pick_largest_input: bool = False
     open_new_chat: bool = True
     new_chat_button_text: str = "新对话"
     new_chat_shortcut: str = "Control+j"
-    send_enter: bool = True
     send_selector: str = ""
     message_list_selector: str = ""
     last_message_only: bool = False
@@ -45,11 +47,7 @@ class Provider:
     generating_selector: str = '[class*="loading" i]'
     anchor_normalize: bool = True
     answer_max_len: int = 4000
-    supports_image: bool = False
-    genimage_prefix: str = ""
     fallback_stable_rounds: int = 0
-    image_referer: str = ""
-    image_id_pattern: str = r"/rc_gen_image/([^?~]+)"
     headless: bool | None = None
     ready_selector: str = ""
     conversation_id_pattern: str = r"/chat/(\d+)"
@@ -58,7 +56,14 @@ class Provider:
     logged_out_selector: str = ""
     answer_selector: str = ""
     models: dict = field(default_factory=dict)  # 模型/模式列表+切换（如秘塔 简洁/深入）
-    extra: dict = field(default_factory=dict)
+    # -- 思考区 / 引用来源（对齐 OpenAI 协议的 reasoning + 检索注入）--
+    # 思考区：容器选择器（折叠+展开都算）；toggle 空=不需展开（默认展开）
+    thinking_selector: str = ""
+    thinking_toggle_selector: str = ""
+    thinking_body_selector: str = ""
+    # 引用来源：条目选择器 + 每条的子字段（domain/title/snippet/date）
+    sources_item_selector: str = ""
+    source_fields: dict = field(default_factory=dict)
 
     @classmethod
     def from_json(cls, key: str, data: dict) -> "Provider":

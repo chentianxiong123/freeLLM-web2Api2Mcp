@@ -30,11 +30,6 @@ def get_driver(platform: str) -> type:
     return _DRIVERS.get(platform, _DEFAULT)
 
 
-def registered() -> dict[str, type]:
-    """已注册的驱动映射（调试/文档用）。"""
-    return dict(_DRIVERS)
-
-
 def _bootstrap() -> None:
     """内置注册：秘塔。新供应商在自身驱动模块里 register()。"""
     global _DEFAULT

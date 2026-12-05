@@ -10,7 +10,7 @@ import time
 from tutor.browser import BrowserSession, minimize_window, restore_window
 from tutor.config import DATA_DIR, get_interval, get_provider, load_providers
 from tutor.driver import WebDriver
-from tutor import sessions
+from tutor import sessions, tasks
 
 STATE_FILE = DATA_DIR / "state.json"
 
@@ -87,13 +87,13 @@ def _enabled_map() -> dict[str, bool]:
 def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str = "") -> dict:
     """向网页版大模型提问（调度核心）。
 
-    调度（tutor.scheduler，CLIProxyAPI 蓝图）：
-    - 缓存路由：key=consumer+platform+hash(prompt) 命中直接返回（不调LLM）
+    调度（tutor.scheduler）：
     - 平台选择：auto 时加权轮换（排除冷却/禁用）
-    - 会话亲和：consumer+platform → conversation_id 续聊
     - 严格串行：一次一个（绝不并发）
     - 冷却：失败平台冷却（降风控）
-    返回 {"answer", "conversation_id", "platform", "cached"}。
+    返回 {"answer", "conversation_id", "platform"}。
+
+    **没有本地缓存**：每次都真实访问上游，账 = 上游真实消耗。
     """
     if not prompt.strip():
         raise ValueError("prompt 不能为空")
@@ -101,11 +101,9 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
 
     # 平台级调用（/api/ask / ask_web_llm）用独立会话槽，不和搜索/研究混
     session = f"raw:{platform}"
+    t0 = time.time()
 
     d = scheduler.route(consumer, platform, prompt, enabled=_enabled_map(), weights={})
-    if d.cached:
-        return {"answer": d.answer, "conversation_id": d.conversation_id,
-                "platform": d.platform, "cached": True}
     platform = d.platform
     cid = d.conversation_id or conversation_id
     with scheduler.queue:  # 严格串行（绝不并发）
@@ -129,40 +127,30 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
                         drv.new_chat()
                     drv.send(prompt)
                     answer = drv.wait_answer(prompt, timeout=90.0)
+                    # 思考区（输出的一部分）+ 引用来源（输入的一部分）
+                    thinking = drv.get_thinking()
+                    sources = drv.get_sources()
                     result_cid = cid or drv.current_cid()
                     result_url = page.url
                 finally:
                     restore_window(page)  # 答完恢复窗口
-            scheduler.commit(consumer, platform, prompt, answer)
+            scheduler.commit(platform)
             # 写回持久化池（存真实 URL，续接直跳）
             if result_cid:
                 sessions.pool.bind(consumer, session, result_cid, result_url,
                                    platform=platform)
+            # 用量日志 + 总账（与 async 路径同一口径）
+            tasks.record_call(platform, consumer, prompt, answer, ok=True,
+                              duration_ms=int((time.time() - t0) * 1000),
+                              thinking=thinking, sources=sources)
             return {"answer": answer, "conversation_id": result_cid,
-                    "platform": platform, "cached": False}
+                    "platform": platform}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台（降风控）
             scheduler.on_error(platform)
+            # 失败也算输入：上游确实被问了，输出为 0
+            tasks.record_call(platform, consumer, prompt, "", ok=False,
+                              duration_ms=int((time.time() - t0) * 1000))
             raise
-
-
-def auto_ask(prompt: str) -> dict:
-    """auto：按配置顺序，取已登录+已验证的平台逐个试（兜底）。"""
-    if not prompt.strip():
-        raise ValueError("prompt 不能为空")
-    s = _state()
-    candidates = [
-        (k, p) for k, p in load_providers().items()
-        if s["verified"].get(k) and s["login"].get(k)
-    ]
-    if not candidates:
-        raise RuntimeError("没有已登录且已验证的平台，请先登录并测试")
-    last: Exception | None = None
-    for key, _ in candidates:
-        try:
-            return ask_llm(key, prompt)
-        except Exception as exc:  # noqa: BLE001 - 试下一个
-            last = exc
-    raise RuntimeError(f"所有可用平台均失败: {last}")
 
 
 def check_login(platform: str) -> dict:
@@ -179,12 +167,6 @@ def check_login(platform: str) -> dict:
     s["login"][platform] = logged
     _save(s)
     return {"key": platform, "logged_in": logged, "name": provider.name}
-
-
-def mark_verified(platform: str) -> None:
-    s = _state()
-    s["verified"][platform] = True
-    _save(s)
 
 
 def check_all() -> list[dict]:

@@ -233,10 +233,6 @@ async def list_web_llms(ctx: Context) -> str:
     )
 
 
-def run_stdio() -> None:
-    mcp.run(transport="stdio")
-
-
 def run_http(host: str = "127.0.0.1", port: int = 8789) -> None:
     """以 Streamable HTTP 运行（跨机多下游、单 server 多下游）。"""
     import anyio

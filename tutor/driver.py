@@ -178,14 +178,27 @@ class WebDriver:
     # -- 完成判定 ------------------------------------------------------
 
     def _generating(self) -> bool:
+        """生成中：存在**可见**的生成元素。
+
+        不能只看 `.first`：页面里常有常驻隐藏的 loading 元素排在前面，
+        真生成中的那个在后面。必须“任一匹配元素可见”才算。
+        """
         if not self.p.generating_selector:
             return False
         try:
-            return self.page.locator(self.p.generating_selector).count() > 0
+            locs = self.page.locator(self.p.generating_selector)
+            for i in range(locs.count()):
+                try:
+                    if locs.nth(i).is_visible():
+                        return True
+                except Exception:  # noqa: BLE001
+                    continue
+            return False
         except Exception:  # noqa: BLE001
             return False
 
     def _messages_text(self) -> str:
+        """取消息区文本；exclude_selectors 里的噪声元素（工具栏/建议/推荐）先剔除。"""
         if not self.p.message_list_selector:
             return ""
         try:
@@ -195,9 +208,19 @@ class WebDriver:
                 return ""
             # last_message_only：只取最后一个（秘塔等多轮会话，避免历史答案污染）
             start = n - 1 if self.p.last_message_only else 0
+            excludes = list(self.p.exclude_selectors or [])
             txt = ""
             for i in range(start, n):
-                txt += els.nth(i).inner_text() + "\n"
+                try:
+                    part = els.nth(i).evaluate(
+                        "(el, ex) => { const c = el.cloneNode(true); "
+                        "ex.forEach(s => c.querySelectorAll(s).forEach(n => n.remove())); "
+                        "return c.innerText; }",
+                        excludes,
+                    )
+                except Exception:  # noqa: BLE001 - 单元素取不到不阻断
+                    continue
+                txt += (part or "") + "\n"
             return self._normalize(txt)
         except Exception:  # noqa: BLE001
             return ""
@@ -210,10 +233,19 @@ class WebDriver:
         return text
 
     def _detect_captcha(self) -> bool:
+        """安全验证：出现且可见才算（常驻隐藏元素不误判）。
+
+        与 _generating 同理：不能只看 `.first`，要“任一匹配元素可见”。
+        """
         for sel in CAPTCHA_SELECTORS:
             try:
-                if self.page.locator(sel).count() > 0:
-                    return True
+                locs = self.page.locator(sel)
+                for i in range(locs.count()):
+                    try:
+                        if locs.nth(i).is_visible():
+                            return True
+                    except Exception:  # noqa: BLE001
+                        continue
             except Exception:  # noqa: BLE001
                 continue
         return False
@@ -237,6 +269,90 @@ class WebDriver:
             ans = ans[: self.p.answer_max_len]
         return ans or text
 
+    def _answer_text(self) -> str:
+        """配了 answer_selector 时直接取结果区（思考区/toggle/工具栏都不混进来）。"""
+        sel = self.p.answer_selector
+        if not sel:
+            return ""
+        try:
+            loc = self.page.locator(sel)
+            if loc.count() == 0:
+                return ""
+            return self._normalize(loc.last.inner_text())
+        except Exception:  # noqa: BLE001
+            return ""
+
+    # -- 思考区 / 引用来源（对齐 OpenAI reasoning + 检索注入）-----------
+
+    def get_thinking(self) -> str:
+        """抓思考区文本（OpenAI `completion_tokens_details.reasoning_tokens`）。
+
+        思考区默认折叠时先展开再读（折叠元素的 inner_text 为空）。
+        取最后一条思考区（最新一轮的回答）。
+        """
+        if not self.p.thinking_selector:
+            return ""
+        try:
+            boxes = self.page.locator(self.p.thinking_selector)
+            if boxes.count() == 0:
+                return ""
+            box = boxes.last
+            body_sel = self.p.thinking_body_selector or ""
+            if self.p.thinking_toggle_selector and body_sel:
+                body = box.locator(body_sel).first
+                if body.count() and not body.is_visible():
+                    toggle = box.locator(self.p.thinking_toggle_selector).first
+                    if toggle.count():
+                        toggle.click()
+                        self.page.wait_for_timeout(200)
+            sel = body_sel or self.p.thinking_selector
+            loc = box.locator(sel).first if body_sel else box
+            if loc.count() == 0:
+                return ""
+            return self._normalize(loc.inner_text())
+        except Exception:  # noqa: BLE001 - 思考区取不到不阻断回答
+            return ""
+
+    def get_sources(self) -> list[dict]:
+        """抓引用来源（url/title/snippet/date）。
+
+        来源不参与回答正文；用途：
+        ① 估算检索注入长度 → tokens_in 的 new_input 部分
+        ② 回调给调用方，供下游核验事实
+        """
+        if not self.p.sources_item_selector:
+            return []
+        fields = self.p.source_fields or {}
+        out: list[dict] = []
+        try:
+            items = self.page.locator(self.p.sources_item_selector)
+            for i in range(items.count()):
+                it = items.nth(i)
+                rec: dict = {}
+                for field, sel in fields.items():
+                    if not sel:
+                        continue
+                    try:
+                        sub = it.locator(sel).first
+                        if sub.count() == 0:
+                            continue
+                        if field == "title":
+                            a = it.locator(f"{sel} a, a").first
+                            if a.count():
+                                rec["url"] = a.get_attribute("href") or ""
+                                rec["title"] = a.inner_text().strip()
+                            else:
+                                rec["title"] = sub.inner_text()
+                        else:
+                            rec[field] = sub.inner_text()
+                    except Exception:  # noqa: BLE001
+                        continue
+                if rec:
+                    out.append(rec)
+        except Exception:  # noqa: BLE001
+            return []
+        return out
+
     def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
         """轮询直到回答稳定；返回模型回答文本。"""
         deadline = time.monotonic() + timeout
@@ -257,34 +373,13 @@ class WebDriver:
                     self.p.fallback_stable_rounds or FALLBACK_STABLE
                 )
                 if stable >= need:
+                    # 有结果区选择器时直接返回它（不做 prompt 切分）
+                    direct = self._answer_text()
+                    if direct:
+                        return direct[: self.p.answer_max_len]
                     return self._extract_answer(txt, prompt)
             time.sleep(2.0)
         raise TimeoutError("等待回答超时")
-
-    def wait_images(self, timeout: float = 180.0) -> list[str]:
-        """等待生成图片，返回图片 URL 列表。"""
-        deadline = time.monotonic() + timeout
-        last, stable = "", 0
-        while time.monotonic() < deadline:
-            imgs = self._image_urls()
-            if imgs:
-                if imgs == last:
-                    stable += 1
-                else:
-                    stable, last = 0, imgs
-                if stable >= STABLE_ROUNDS:
-                    return imgs
-            time.sleep(2.0)
-        raise TimeoutError("等待图片超时")
-
-    def _image_urls(self) -> list[str]:
-        try:
-            imgs = self.page.eval_on_selector_all(
-                "img", "els => els.map(e => e.src).filter(Boolean)"
-            )
-            return [u for u in imgs if re.search(self.p.image_id_pattern, u)]
-        except Exception:  # noqa: BLE001
-            return []
 
     # -- 登录检测 ------------------------------------------------------
 
