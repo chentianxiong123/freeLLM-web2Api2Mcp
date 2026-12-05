@@ -94,15 +94,6 @@ class SessionPool:
             self._save()
             return dict(self._m[consumer], key=consumer)
 
-    def unbind_consumer(self, consumer: str) -> int:
-        """解绑一个 token：删掉它的绑定与会话。"""
-        with self._lock:
-            if consumer in self._m:
-                del self._m[consumer]
-                self._save()
-                return 1
-            return 0
-
     def clear(self) -> int:
         with self._lock:
             n = len(self._m)

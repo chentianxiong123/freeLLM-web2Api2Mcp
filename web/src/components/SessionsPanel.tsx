@@ -32,8 +32,8 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
         </CardHeader>
         <CardContent>
           <p className="mb-3 text-xs text-muted-foreground">
-            这里只读展示：每个 token 由握手时绑定的平台 + 模式定死，管理台不提供改绑。
-            token 可见是为了交接时能把它一起交出去；要换上游就让下游重新握手（新 token = 新会话）。
+            这里只读展示：每个 token 由握手时绑定的平台 + 模式定死，管理台不提供改绑/解绑。
+            token 可见是为了交接时能把它一起交出去；下游复用同一个 token 就能续接同一会话。
           </p>
           <Table>
             <TableHeader>
@@ -84,19 +84,6 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                           🔗 打开
                         </Button>
                       )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        title="解绑这个 token（下游需要重新握手）"
-                        onClick={async () => {
-                          if (!confirm(`解绑 token ${s.consumer}？该 token 需要重新握手才能用。`)) return
-                          await api.sessionUnbind(s.consumer)
-                          refresh()
-                        }}
-                      >
-                        解绑
-                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>

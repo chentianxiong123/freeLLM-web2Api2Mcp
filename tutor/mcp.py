@@ -27,18 +27,27 @@ _SERVER_DESCRIPTION = (
 _SERVER_INSTRUCTIONS = """\
 Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘塔等）包装成 MCP 工具。
 
-## 使用流程（必须遵守）
-1. 先调 `list_web_llms()` 看有哪些上游可用（每个平台还支持哪些模式）。
-2. 调 `web2mcp_handshake(platform="deepseek", model="")` **选定一个上游**，
-   拿回一个专属 token（model 可空 = 该平台默认模式）。
-3. 之后每次调 `webchat(prompt, token)`，**都把 token 参数设成那个值**。
+## ⚠️ 最重要的一条：token 必须复用，不要每次都握手
 
-**同一个对话窗口内一直用同一个 token** —— token 就是会话身份，
-会持续复用同一个上游会话（记得上下文，不新建）。换窗口就重新握手拿新 token。
+**握手只做一次。** 拿到 token 后，**整个对话期间一直复用它**，
+每次调 `webchat` 都传同一个 token。
+
+- ❌ 不要每一轮提问都重新握手 —— 那会拿到新 token = 新会话 = **上下文全丢**。
+- ❌ 不要「保险起见先握手一下」 —— 手里已有 token 就直接用。
+- ✅ 只有**换新对话窗口 / 明确要换上游 / token 丢失**时，才重新握手。
+
+## 使用流程
+1. 先调 `list_web_llms()` 看有哪些上游可用（平台 + 各平台支持的模式）。
+2. 调 `web2mcp_handshake(platform="deepseek", model="")` **一次**，
+   选定一个上游，拿回一个专属 token（model 可空 = 该平台默认模式）。
+3. 之后**所有** `webchat(prompt, token)` 都用这同一个 token。
+
+**token 就是会话身份**：同一 token 反复调用会持续命中同一个上游会话
+（记得上下文，不新建）。
 
 ## 工具
 - `list_web_llms()`  列出可用上游（平台 + 模式列表），无需 token
-- `web2mcp_handshake(platform, model)` 选定上游并拿 token，对话开始时调一次
+- `web2mcp_handshake(platform, model)` **只在开始时调一次**，选定上游并拿 token
 - `webchat(prompt, token)` 提问，token 决定用哪个上游
 
 ## 上游绑定
@@ -75,7 +84,10 @@ async def web2mcp_handshake(
     platform: str = "",
     model: str = "",
 ) -> str:
-    """选定一个上游 AI，拿到专属 token。
+    """**只在开始时调一次**：选定一个上游 AI，拿到专属 token。
+
+    ⚠️ 拿到 token 后**整个对话期间一直复用它**，不要每次提问都握手！
+    重复握手 = 新 token = 新会话 = **上下文全丢**。
 
     Args:
         platform: 平台 key（先调 list_web_llms() 看有哪些）。
@@ -122,9 +134,9 @@ async def web2mcp_handshake(
     return (
         f"你的专属 token：`{token}`\n\n"
         f"已选定上游：**{p.name or platform}**{mdesc}（绑定已定死）\n\n"
-        f"之后调用 `webchat` 时，**都把 token 参数设成 `{token}`**。\n"
-        f"同一个对话窗口内一直用这个 token —— 它会持续复用同一个上游会话（记得上下文）。\n"
-        f"换到另一个对话窗口就重新握手拿新 token。"
+        f"⚠️ **记住这个 token，之后所有 webchat 都复用它，不要每次提问都重新握手！**\n"
+        f"重复握手 = 新 token = 新会话 = 上下文全丢。\n\n"
+        f"只在**换新对话窗口 / 明确要换上游 / token 丢了**时才重新握手。"
     )
 
 
@@ -144,12 +156,12 @@ def _client_name(ctx: Context | None) -> str:
 
 @mcp.tool()
 async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
-    """向选定好的上游 AI 提问。
+    """向选定好的上游 AI 提问（复用同一个 token 以延续上下文）。
 
     Args:
         prompt: 提问内容。
-        token: 先调 web2mcp_handshake() 拿到的专属 token。
-            token 决定用哪个上游、复用哪个会话。
+        token: 握手时拿到的专属 token。**每轮都传同一个值** —— 不要每轮
+            都重新握手拿新 token，那会丢掉整个对话历史。
 
     Returns:
         模型回答文本。

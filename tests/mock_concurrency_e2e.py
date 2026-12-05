@@ -218,7 +218,7 @@ async def run() -> None:
             print(f"⑥ 同站 3 轮并发 → 仍串行且记账归一个 key ✓ ({keys[0]})")
 
             # ========== 场景 6：改绑已删 / token 可见 / 解绑可用 ==========
-            # 用户定：一个 token = 一个上游会话，定死；管理台只读可查、可解绑，不能改绑
+            # 用户定：一个 token = 一个上游会话，定死；管理台只读可查，不改绑不解绑
             sessions = json.loads(urllib.request.urlopen(
                 f"{BASE}/api/sessions", timeout=10).read().decode())
             tokens_visible = {x["consumer"] for x in sessions}
@@ -240,22 +240,19 @@ async def run() -> None:
                 assert e.code in (404, 405), f"改绑端点应不可用，实际 {e.code}"
             print("⑧ 改绑端点已删（不可用）✓")
 
-            # 解绑可用（用一个独立 token，不影响前面的会话）
-            tTemp = await _handshake(s, "site-a", "深度思考")
-            before = {x["consumer"] for x in json.loads(urllib.request.urlopen(
-                f"{BASE}/api/sessions", timeout=10).read().decode())}
-            assert tTemp in before
-            urllib.request.urlopen(
-                urllib.request.Request(f"{BASE}/api/sessions/unbind",
-                    data=json.dumps({"consumer": tTemp}).encode(),
-                    headers={"Content-Type": "application/json"}),
-                timeout=10)
-            after = {x["consumer"] for x in json.loads(urllib.request.urlopen(
-                f"{BASE}/api/sessions", timeout=10).read().decode())}
-            assert tTemp not in after, "解绑后 token 应该从池里消失"
-            print("⑨ 解绑可用 ✓（绑定消失，其他 token 不受影响）")
+            # 解绑端点也必须已删除（用户定：根本不需要解绑功能）
+            try:
+                urllib.request.urlopen(
+                    urllib.request.Request(f"{BASE}/api/sessions/unbind",
+                        data=json.dumps({"consumer": tA}).encode(),
+                        headers={"Content-Type": "application/json"}),
+                    timeout=10)
+                raise AssertionError("解绑端点 /api/sessions/unbind 应已删除")
+            except urllib.error.HTTPError as e:
+                assert e.code in (404, 405), f"解绑端点应不可用，实际 {e.code}"
+            print("⑨ 解绑端点已删（不可用）✓")
 
-    print("\n✅ 并发全链路通过：同平台串行 / 跨平台并发 / 多站并存 / 记账不串 / 只读可解绑")
+    print("\n✅ 并发全链路通过：同平台串行 / 跨平台并发 / 多站并存 / 记账不串 / 只读")
 
 
 def main() -> int:

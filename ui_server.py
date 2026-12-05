@@ -656,13 +656,6 @@ def api_sessions() -> list[dict]:
     return sessions.pool.list()
 
 
-@app.post("/api/sessions/unbind")
-def api_session_unbind(req: SessionReq) -> dict:
-    """解绑一个 token：删掉它的绑定与会话。"""
-    n = sessions.pool.unbind_consumer(req.consumer)
-    return {"ok": n > 0, "cleared": n}
-
-
 @app.post("/api/sessions/clear")
 def api_session_clear() -> dict:
     """清空整个会话池，连带孤儿 usage history（consumer 已无绑定的缓存追踪）。"""

@@ -63,14 +63,10 @@ def test_rehandshake_keeps_old(tmp_path):
     assert len(p.list()) == 2  # 2 token = 2 会话（不再是 2 槽 x 2 token）
 
 
-def test_unbind_consumer(tmp_path):
-    """解绑 token：它的会话没了，其他 token 不受影响。"""
+def test_no_unbind_api(tmp_path):
+    """解绑功能已删：会话池没有 unbind 方法（绑定只能靠 clear 全清或握手新增）。"""
     p = sessions_mod.SessionPool(tmp_path / "sessions.json")
-    p.bind("t1", "metaso", "简洁", count=False)
-    p.bind("t2", "doubao", "深入", count=False)
-    assert p.unbind_consumer("t1") == 1
-    assert p.get("t1") is None
-    assert p.get("t2") is not None
+    assert not hasattr(p, "unbind_consumer")
 
 
 def test_global_pool_not_touched(tmp_path):

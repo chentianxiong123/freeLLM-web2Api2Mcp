@@ -224,8 +224,8 @@ def prune_orphan_history() -> int:
     """删掉已无任何会话绑定的 consumer 追踪（会话清空后残留）。
 
     usage.history 只是上游前缀缓存的追踪（per consumer:platform:model），
-    不用于 token 计价；会话清空（解绑全部 token）后这些条目成孤儿，顺手清掉，
-    避免「明明解绑了 token，usage 里还留着它的缓存追踪」的不一致感。
+    不用于 token 计价；会话池清空后这些条目成孤儿，顺手清掉，
+    避免「池子空了，usage 里还留着缓存追踪」的不一致感。
     """
     from tutor.sessions import pool
     alive = pool.consumers()
