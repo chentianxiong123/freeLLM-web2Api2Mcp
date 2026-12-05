@@ -42,32 +42,33 @@ def txt(r):
     return r.content[0].text if r.content else ""
 
 
-def _platform(mock_url: str) -> dict:
+def _platform(mock_url: str, suffix: str = "ds/") -> dict:
+    """DeepSeek 风格平台配置（URL 形如 /{suffix}a/chat/s/{uuid}）。"""
     return {
-        "name": "MockLLM（测试）",
-        "url": mock_url,
+        "name": "MockDeepSeek（测试）",
+        "url": mock_url + suffix,
         "verified": True,
-        "input_selector": "textarea",
+        "input_selector": "#input",
         "pick_largest_input": False,
         "open_new_chat": True,
-        "new_chat_button_text": "新对话",
+        "new_chat_button_text": "开启新对话",
         "new_chat_shortcut": "",
-        "send_selector": "",
-        "send_enter": True,
-        "message_list_selector": ".markdown-body",
-        "exclude_selectors": [],
-        "generating_selector": "",
+        "send_selector": "#send-btn",
+        "send_enter": False,
+        "message_list_selector": "#messages",
+        "exclude_selectors": [".toolbar"],
+        "generating_selector": "[class*=\"typing\"]",
         "anchor_normalize": True,
         "answer_max_len": 4000,
         "supports_image": False,
         "genimage_prefix": "",
         "fallback_stable_rounds": 2,
         "headless": True,
-        "ready_selector": "textarea",
-        "conversation_id_pattern": r"cid=(\d+)",
-        "conversation_url_fmt": "{base}?cid={id}",
-        "logged_in_selector": "textarea",
-        "logged_out_selector": "",
+        "ready_selector": "#input",
+        "conversation_id_pattern": r"chat/s/([0-9a-f-]+)",
+        "conversation_url_fmt": "{base}/a/chat/s/{id}",
+        "logged_in_selector": "#avatar",
+        "logged_out_selector": "#login-btn",
         "answer_selector": "",
         "extra": {},
         "last_message_only": False,
@@ -76,29 +77,25 @@ def _platform(mock_url: str) -> dict:
 
 
 def _platforms(mock_url: str) -> dict:
-    """两个 mock 平台：basic（textarea+回车）和 rich（contenteditable+按钮+生成中+模式 tab）。"""
-    basic = _platform(mock_url + "v/basic/")
-    rich = _platform(mock_url + "v/rich/")
-    rich["input_selector"] = "[contenteditable=\"true\"]"
-    rich["ready_selector"] = "[contenteditable=\"true\"]"
-    rich["logged_in_selector"] = "[contenteditable=\"true\"]"
-    rich["send_selector"] = "#send"
-    rich["send_enter"] = False
-    rich["generating_selector"] = "[class*=\"loading\"]"
-    rich["models"] = {
-        "list": ["快速", "深入", "深度研究"],
-        "default": "深入",
-        "selector": "[class*='meta-model-tab' i] button:has-text('{model}')",
-        "meta": {"快速": {"desc": "快", "speed": "fast"},
-                 "深入": {"desc": "中", "speed": "medium"},
-                 "深度研究": {"desc": "慢", "speed": "slow"}},
+    """两个 mock 平台：/ds/（快）和 /ds2/（慢，生成中 1.5s），测握手轮换。"""
+    fast = _platform(mock_url, "ds/")
+    slow = _platform(mock_url, "ds2/")
+    slow["name"] = "MockDeepSeek-慢（测试）"
+    models = {
+        "list": ["深度思考", "智能搜索"],
+        "default": "深度思考",
+        "selector": ".mode-btn:has-text('{model}')",
+        "meta": {"深度思考": {"desc": "慢而深", "speed": "slow"},
+                 "智能搜索": {"desc": "联网", "speed": "medium"}},
     }
-    return {"mockllm-a": basic, "mockllm-b": rich}
+    fast["models"] = models
+    slow["models"] = models
+    return {"deepseek": fast, "deepseek-slow": slow}
 
 
 def _service_pool() -> list[dict]:
-    return [{"platform": "mockllm-a", "model": "", "timeout": 60},
-            {"platform": "mockllm-b", "model": "深入", "timeout": 60}]
+    return [{"platform": "deepseek", "model": "深度思考", "timeout": 60},
+            {"platform": "deepseek-slow", "model": "深度思考", "timeout": 60}]
 
 
 async def mcp_flow() -> None:
@@ -119,14 +116,14 @@ async def mcp_flow() -> None:
             mine = [x for x in sp if x.get("consumer") == token]
             assert len(mine) == 2, f"应有两个槽的绑定，实际 {mine}"
             p1 = next(x["platform"] for x in mine if x["session"] == "search")
-            assert p1 in ("mockllm-a", "mockllm-b"), p1
+            assert p1 in ("deepseek", "deepseek-slow"), p1
             print("② 握手即预留：", [(x["session"], x["platform"]) for x in mine])
 
             # 第一轮（真实打 mock 网站；rich 平台会带模式 + 生成中）
             a1 = txt(await s.call_tool("web_search", {"query": "苹果是什么", "token": token}))
             assert "mock回答：苹果是什么" in a1, f"第一轮回答不对: {a1!r}"
-            if p1 == "mockllm-b":
-                assert "[模式：深入]" in a1, f"rich 平台回答应带模式: {a1!r}"
+            if p1 in ("deepseek", "deepseek-slow"):
+                assert "[模式：深度思考]" in a1, f"平台回答应带模式标签: {a1!r}"
             print(f"③ 第一轮 [{p1}]:", a1[:60])
 
             # 第二轮（续接，同 token 同会话）
@@ -199,9 +196,9 @@ def main() -> int:
         },
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     (tmp / "data" / "state.json").write_text(json.dumps({
-        "enabled": {"mockllm-a": True, "mockllm-b": True},
-        "login": {"mockllm-a": True, "mockllm-b": True},
-        "verified": {"mockllm-a": True, "mockllm-b": True},
+        "enabled": {"deepseek": True, "deepseek-slow": True},
+        "login": {"deepseek": True, "deepseek-slow": True},
+        "verified": {"deepseek": True, "deepseek-slow": True},
     }), encoding="utf-8")
 
     env = dict(os.environ,

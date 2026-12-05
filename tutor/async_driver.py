@@ -191,6 +191,7 @@ class AsyncWebDriver:
             return False
 
     async def _messages_text(self) -> str:
+        """取消息区文本；exclude_selectors 里的噪声元素（工具栏/建议/推荐）先剔除。"""
         if not self.p.message_list_selector:
             return ""
         try:
@@ -199,9 +200,19 @@ class AsyncWebDriver:
             if n == 0:
                 return ""
             start = n - 1 if self.p.last_message_only else 0
+            excludes = list(self.p.exclude_selectors or [])
             txt = ""
             for i in range(start, n):
-                txt += await els.nth(i).inner_text() + "\n"
+                try:
+                    part = await els.nth(i).evaluate(
+                        "(el, ex) => { const c = el.cloneNode(true); "
+                        "ex.forEach(s => c.querySelectorAll(s).forEach(n => n.remove())); "
+                        "return c.innerText; }",
+                        excludes,
+                    )
+                except Exception:  # noqa: BLE001 - 单元素取不到不阻断
+                    continue
+                txt += (part or "") + "\n"
             return self._normalize(txt)
         except Exception:  # noqa: BLE001
             return ""
@@ -247,6 +258,10 @@ class AsyncWebDriver:
             await self._wait_captcha(deadline)
             txt = await self._messages_text()
             if txt:
+                # 回答区只回显了 prompt 本身（用户消息）：还没回答，继续等
+                if self._normalize(txt).strip() == self._normalize(prompt).strip():
+                    continue
+                ans = self._extract_answer(txt, prompt)
                 gen = await self._generating()
                 if gen:
                     saw_gen = True
@@ -259,17 +274,26 @@ class AsyncWebDriver:
                     self.p.fallback_stable_rounds or FALLBACK_STABLE
                 )
                 if stable >= need:
-                    return self._extract_answer(txt, prompt)
+                    return ans
             await asyncio.sleep(POLL)
         raise TimeoutError("等待回答超时")
 
     async def check_logged_in(self) -> bool:
-        """用平台配置判断登录态（配合 login_signals 的前置实现）。"""
+        """用平台配置判断登录态（配合 login_signals 的前置实现）。
+
+        只看可见性：常驻隐藏元素不算（同 generating/captcha 的原则）。
+        """
         try:
             if self.p.logged_in_selector:
-                return await self.page.locator(self.p.logged_in_selector).count() > 0
+                loc = self.page.locator(self.p.logged_in_selector).first
+                if await loc.count() == 0:
+                    return False
+                return await loc.is_visible()
             if self.p.logged_out_selector:
-                return await self.page.locator(self.p.logged_out_selector).count() == 0
+                loc = self.page.locator(self.p.logged_out_selector).first
+                if await loc.count() == 0:
+                    return True
+                return not await loc.is_visible()
         except Exception:  # noqa: BLE001
             return False
         return False
