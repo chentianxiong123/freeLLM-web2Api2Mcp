@@ -182,11 +182,12 @@ export const api = {
   /** 在浏览器里后台打开该会话（立即返回，不阻塞） */
   sessionOpen: (consumer: string) =>
     j<{ accepted: boolean; url: string }>('/api/sessions/open', json({ consumer })),
-  sessionClear: () => j<{ cleared: number }>('/api/sessions/clear', { method: 'POST' }),
+  /** 删除单个会话（按 token）；账是历史事实不删 */
+  sessionDelete: (consumer: string) =>
+    j<{ ok: boolean }>('/api/sessions/delete', json({ consumer })),
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   tasks: () => j<TaskLog[]>('/api/tasks'),
   usage: () => j<UsageStats>('/api/usage'),
-  tasksClear: () => j<{ cleared: number }>('/api/tasks/clear', { method: 'POST' }),
   // 细颗粒度：per-platform 登录态
   statePlatforms: () => j<{ ok: boolean; platforms: PlatformCookieInfo[] }>('/api/state/platforms'),
   exportPlatform: (key: string) =>

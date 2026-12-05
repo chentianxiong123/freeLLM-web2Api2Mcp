@@ -20,22 +20,12 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
           <CardTitle className="flex items-center gap-2">
             <MessagesSquare className="h-4 w-4" /> 会话池（只读 · 一个 token 对应一个上游会话）
           </CardTitle>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={async () => {
-              if (!confirm('清空全部会话绑定？下游 token 需要重新握手。\n注意：这会连会话的累计 token 账一起清掉！')) return
-              await api.sessionClear()
-              refresh()
-            }}
-          >
-            <Trash2 className="h-4 w-4" /> 清空
-          </Button>
         </CardHeader>
         <CardContent>
           <p className="mb-3 text-xs text-muted-foreground">
-            每个 token 由握手时绑定的平台 + 模式定死，管理台只读不改绑。
-            token 可见是为了交接；累计 token 账与会话同寿、长期持久化（只有「清空」才会删）。
+            每个 token 由握手时绑定的平台 + 模式定死，管理台不改绑。
+            token 可见是为了交接；累计 token 账与会话同寿、长期持久化
+            （删除会话也**不删账**，账是历史事实）。
           </p>
           <div className="overflow-x-auto">
           <Table>
@@ -81,23 +71,46 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                     {new Date(s.last_used * 1000).toLocaleString()}
                   </TableCell>
                   <TableCell>
-                    {s.url && (
+                    <div className="flex gap-1">
+                      {s.url && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          title="后台在浏览器里打开该会话（新开 tab，不阻塞）"
+                          onClick={async () => {
+                            try {
+                              await api.sessionOpen(s.consumer)
+                              alert('已提交，浏览器正在后台打开该会话')
+                            } catch (e) {
+                              alert('打开失败：' + (e as Error).message)
+                            }
+                          }}
+                        >
+                          🔗 打开
+                        </Button>
+                      )}
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
-                        title="后台在浏览器里打开该会话（新开 tab，不阻塞）"
+                        className="text-destructive hover:text-destructive"
+                        title="删除该会话绑定（账仍保留）"
                         onClick={async () => {
-                          try {
-                            await api.sessionOpen(s.consumer)
-                            alert('已提交，浏览器正在后台打开该会话')
-                          } catch (e) {
-                            alert('打开失败：' + (e as Error).message)
-                          }
+                          const ok = window.confirm(
+                            `确定删除会话？\n\n` +
+                            `token: ${s.consumer}\n` +
+                            `平台: ${s.platform}${s.model ? ` / ${s.model}` : ''}\n` +
+                            `标题: ${s.title || '—'}\n\n` +
+                            `注意：只删会话绑定，累计 token 账仍保留。\n` +
+                            `下游需要重新握手才能再用。`,
+                          )
+                          if (!ok) return
+                          await api.sessionDelete(s.consumer)
+                          refresh()
                         }}
                       >
-                        🔗 打开
+                        <Trash2 className="h-4 w-4" /> 删除
                       </Button>
-                    )}
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

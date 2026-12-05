@@ -656,12 +656,11 @@ def api_sessions() -> list[dict]:
     return sessions.pool.list()
 
 
-@app.post("/api/sessions/clear")
-def api_session_clear() -> dict:
-    """清空整个会话池，连带孤儿 usage history（consumer 已无绑定的缓存追踪）。"""
-    cleared = sessions.pool.clear()
-    pruned = tasks.prune_orphan_history()
-    return {"cleared": cleared, "pruned_history": pruned}
+@app.post("/api/sessions/delete")
+def api_session_delete(req: SessionReq) -> dict:
+    """删除一个会话（按 token）。只删会话池条目，账是历史事实不删。"""
+    ok = sessions.pool.delete(req.consumer)
+    return {"ok": ok}
 
 
 @app.post("/api/sessions/open")
@@ -708,12 +707,6 @@ def api_scheduler_status() -> dict:
 def api_tasks() -> list[dict]:
     """最近任务日志（管理面板）。"""
     return tasks.task_log()
-
-
-@app.post("/api/tasks/clear")
-def api_tasks_clear() -> dict:
-    """清空任务日志。"""
-    return {"cleared": tasks.task_log_clear()}
 
 
 @app.get("/api/usage")

@@ -108,12 +108,18 @@ class SessionPool:
             self._save()
             return dict(self._m[consumer], key=consumer)
 
-    def clear(self) -> int:
+    def delete(self, consumer: str) -> bool:
+        """删除一个会话（按 token）。
+
+        只删会话池条目；usage.json 里的账是历史事实，**不删**
+        （强迫症统计：真实消耗过就永远留着）。
+        """
         with self._lock:
-            n = len(self._m)
-            self._m.clear()
-            self._save()
-            return n
+            if consumer in self._m:
+                del self._m[consumer]
+                self._save()
+                return True
+            return False
 
     def size(self) -> int:
         with self._lock:

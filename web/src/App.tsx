@@ -125,7 +125,7 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="tasks">
-            <TasksPanel tasks={tasks} usage={usage} plats={plats} refresh={refresh} />
+            <TasksPanel tasks={tasks} usage={usage} plats={plats} />
           </TabsContent>
 
           <TabsContent value="settings">
@@ -137,11 +137,10 @@ export default function App() {
   )
 }
 
-function TasksPanel({ tasks, usage, plats, refresh }: {
+function TasksPanel({ tasks, usage, plats }: {
   tasks: TaskLog[]
   usage: UsageStats | null
   plats: Platform[]
-  refresh: () => void
 }) {
   const n = (v: number | undefined) => (v ?? 0).toLocaleString()
   // cc-switch 公式：新输入 = tokens_in − cached_tokens（cached 是前缀缓存命中的历史部分）
@@ -239,17 +238,6 @@ function TasksPanel({ tasks, usage, plats, refresh }: {
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                if (!window.confirm('确定清空全部任务日志？此操作不可恢复')) return
-                await api.tasksClear()
-                refresh()
-              }}
-            >
-              清空
-            </Button>
           </div>
         </CardHeader>
         <CardContent>

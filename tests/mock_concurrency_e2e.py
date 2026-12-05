@@ -252,7 +252,38 @@ async def run() -> None:
                 assert e.code in (404, 405), f"解绑端点应不可用，实际 {e.code}"
             print("⑨ 解绑端点已删（不可用）✓")
 
-    print("\n✅ 并发全链路通过：同平台串行 / 跨平台并发 / 多站并存 / 记账不串 / 只读")
+            # 清空端点也必须已删（用户定：不加清空）
+            try:
+                urllib.request.urlopen(
+                    urllib.request.Request(f"{BASE}/api/sessions/clear",
+                        data=b'{}', headers={"Content-Type": "application/json"}),
+                    timeout=10)
+                raise AssertionError("清空端点 /api/sessions/clear 应已删除")
+            except urllib.error.HTTPError as e:
+                assert e.code in (404, 405), f"清空端点应不可用，实际 {e.code}"
+            print("⑩ 清空端点已删 ✓")
+
+            # 删除单个会话：可用，且账不删（历史事实）
+            usage_before = json.loads(urllib.request.urlopen(
+                f"{BASE}/api/usage", timeout=10).read().decode())
+            tDel = await _handshake(s, "site-a", "深度思考")
+            await s.call_tool("webchat", {"prompt": "即将删除的会话", "token": tDel})
+            assert tDel in {x["consumer"] for x in json.loads(urllib.request.urlopen(
+                f"{BASE}/api/sessions", timeout=10).read().decode())}
+            resp = urllib.request.urlopen(urllib.request.Request(
+                f"{BASE}/api/sessions/delete",
+                data=json.dumps({"consumer": tDel}).encode(),
+                headers={"Content-Type": "application/json"}), timeout=10)
+            assert json.loads(resp.read().decode())["ok"], "删除失败"
+            assert tDel not in {x["consumer"] for x in json.loads(urllib.request.urlopen(
+                f"{BASE}/api/sessions", timeout=10).read().decode())}, "删后还在"
+            usage_after = json.loads(urllib.request.urlopen(
+                f"{BASE}/api/usage", timeout=10).read().decode())
+            assert usage_after["message_count"] >= usage_before["message_count"], \
+                "删除会话不应删账（历史事实）"
+            print("⑪ 删除单个会话 ✓（账保留，是历史事实）")
+
+    print("\n✅ 并发全链路通过：同平台串行 / 跨平台并发 / 多站并存 / 记账不串 / 只删不空")
 
 
 def main() -> int:
