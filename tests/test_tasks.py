@@ -76,11 +76,11 @@ def test_record_call_history_always_advances(tmp_path, monkeypatch):
     T._LOG.clear()
 
     T.record_call("metaso", "c1", "问题一", "答案一")
-    h1 = T.usage_history("c1", "metaso")
+    h1 = T.usage_stats()["history"]["c1:metaso:"]
     assert h1 > 0
 
     T.record_call("metaso", "c1", "问题一", "答案一")   # 同问也真打上游
-    h2 = T.usage_history("c1", "metaso")
+    h2 = T.usage_stats()["history"]["c1:metaso:"]
     assert h2 > h1          # 历史推进
     assert T.task_log()[0]["cached_tokens"] == h1  # 本轮 cached = 上轮结束时的历史
 
