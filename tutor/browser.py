@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from contextlib import contextmanager
 from typing import Iterator
@@ -73,10 +74,14 @@ class BrowserSession:
         else:
             # persistent 模式：自带持久化 profile（登录一次，之后复用）
             self._cdp = False
+            from tutor import xvfb
+            xvfb_display = xvfb.ensure()
+            if xvfb_display:
+                os.environ["DISPLAY"] = xvfb_display
             self._context = self._pw.chromium.launch_persistent_context(
                 user_data_dir=profile_dir(),
                 channel=channel(),
-                headless=headless,
+                headless=False if xvfb_display else headless,
                 handle_sigint=False,
                 handle_sigterm=False,
                 args=BROWSER_ARGS,
@@ -209,10 +214,8 @@ def _run(cmd: list[str]) -> bool:
 
 
 def _move_to_desktop(wid: str, desktop: int) -> bool:
-    """用 xdotool 把窗口挪到指定虚拟桌面；窗口须先映射（最小化时先 unminimize）。"""
-    if not _run(["xdotool", "set_window", "--desktop", str(desktop), wid]):
-        return False
-    return True
+    """用 xdotool 把窗口挪到指定虚拟桌面（命令名按 xdotool 3.x）。"""
+    return _run(["xdotool", "set_desktop_for_window", wid, str(desktop)])
 
 
 def _move_offscreen(wid: str) -> bool:

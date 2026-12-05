@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import LoginStateDialog from '@/components/LoginStateDialog'
 
 export default function SettingsPanel({ refresh }: { refresh: () => void }) {
-  const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number } | null>(null)
+  const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number; xvfb?: boolean } | null>(null)
   const [browser, setBrowser] = useState<string>('')
   const [browsers, setBrowsers] = useState<string[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -81,13 +81,24 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
                 variant="outline"
                 className="gap-1.5"
                 onClick={async () => {
-                  await api.setSettings({ mode: s.mode, cdp: s.cdp })
+                  await api.setSettings({ mode: s.mode, cdp: s.cdp, xvfb: s.xvfb })
                   refresh()
                 }}
               >
                 <Save className="h-4 w-4" /> 保存模式
               </Button>
             </div>
+          )}
+          {s && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Xvfb 虚拟屏：有头模式跑在独立虚拟显示上（UA 正常、不打断你），
+              但虚拟屏无真 GPU，WebGL 可能显示软件渲染。
+              <label className="ml-2 inline-flex items-center gap-1.5">
+                <input type="checkbox" checked={!!s.xvfb}
+                  onChange={(e) => setS({ ...s, xvfb: e.target.checked })} />
+                启用 Xvfb（:99）
+              </label>
+            </p>
           )}
         </CardContent>
       </Card>

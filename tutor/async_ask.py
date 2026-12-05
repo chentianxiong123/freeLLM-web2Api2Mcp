@@ -40,6 +40,7 @@ async def _rate_limit_async(platform: str) -> None:
         _rate_last[platform] = time.monotonic()
 
 
+
 async def _open_ready_async(page, provider) -> None:
     """跳转平台页并等就绪元素（async）。"""
     await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)

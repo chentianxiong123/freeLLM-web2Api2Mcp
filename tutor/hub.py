@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
@@ -110,10 +111,15 @@ class BrowserHub:
             )
         else:
             self._cdp = False
+            # Xvfb 模式：浏览器跑在虚拟屏上（有头，真窗口，不打断用户）
+            from tutor import xvfb
+            xvfb_display = xvfb.ensure()
+            if xvfb_display:
+                os.environ["DISPLAY"] = xvfb_display
             self._context = await self._pw.chromium.launch_persistent_context(
                 user_data_dir=profile_dir(),
                 channel=channel(),
-                headless=get_headless(),
+                headless=False if xvfb_display else get_headless(),
                 handle_sigint=False,
                 handle_sigterm=False,
                 args=BROWSER_ARGS,
