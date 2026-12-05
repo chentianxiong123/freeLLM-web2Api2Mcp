@@ -185,14 +185,6 @@ def log_task(platform: str, status: str,
     return tid
 
 
-def usage_history(consumer: str, platform: str, model: str = "") -> int:
-    """该上游会话**已累积的 token 数**（前缀缓存的基础：用户输入 + 模型输出）。
-
-    键 = consumer:platform:model，与真实上游会话一一对应。
-    """
-    return usage_stats().get("history", {}).get(f"{consumer}:{platform}:{model}", 0)
-
-
 def _empty_usage() -> dict:
     return {
         "message_count": 0,     # 消息数（每次调用 +1）
@@ -202,7 +194,7 @@ def _empty_usage() -> dict:
         "thinking_tokens": 0,   # 思考区累计（OpenAI reasoning_tokens）
         "retrieved_tokens": 0,  # 检索注入累计（引用来源估算）
         "by_platform": {},
-        "history": {},          # consumer:platform → 累积 token
+        "history": {},          # consumer:platform:model → 累积 token（与上游会话一一对应）
     }
 
 
@@ -289,11 +281,14 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
             u["thinking_tokens"] += thinking_tokens
             u["retrieved_tokens"] += retrieved_tokens
             per = u["by_platform"].setdefault(platform, {
-                "message_count": 0, "tokens_in": 0, "tokens_out": 0, "cached_tokens": 0})
+                "message_count": 0, "tokens_in": 0, "tokens_out": 0,
+                "cached_tokens": 0, "thinking_tokens": 0, "retrieved_tokens": 0})
             per["message_count"] += 1
             per["tokens_in"] += tokens_in
             per["tokens_out"] += tokens_out
             per["cached_tokens"] += cached
+            per["thinking_tokens"] += thinking_tokens
+            per["retrieved_tokens"] += retrieved_tokens
             # 本轮新增的对话内容（提示词+检索+输出）全部进 history → 下一轮是 cached
             u["history"][key] = history_before + new_input + tokens_out
             _USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
