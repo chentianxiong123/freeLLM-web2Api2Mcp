@@ -21,6 +21,7 @@ import shutil
 from pathlib import Path
 
 from tutor.config import PROFILES_DIR, get_browser
+from tutor.platform import IS_WINDOWS
 
 # 登录态三件套（+ Cookies 的 journal/wal —— SQLite 写入可能用它们）
 _LOGIN_FILES = ("Cookies", "Cookies-journal", "Cookies-wal", "Cookies-shm")
@@ -64,15 +65,27 @@ def _link(src: Path, dst: Path) -> None:
 
 
 def prepare_work() -> str:
-    """复制种子 → 工作副本，三件套软链回种子。幂等：已 prepared 就跳过。"""
+    """复制种子 → 工作副本，三件套软链回种子。幂等：已 prepared 就跳过。
+
+    Windows 降级：直接返回种子目录（不建副本/不建链），Chrome 自己管 profile。
+    """
     seed, work = seed_dir(), work_dir()
     if not seed.exists():
         raise FileNotFoundError(f"种子 profile 不存在: {seed}")
-    if work.exists() and (work / "Default" / "Cookies").is_symlink():
-        return str(work)  # 已初始化，幂等
+
+    if IS_WINDOWS:
+        # 完全不管 profile：种子就是工作目录，不软链、不删副本
+        seed.mkdir(parents=True, exist_ok=True)
+        return str(seed)
+    # 严格幂等：三件套必须全部是「有效 symlink」才算已 prepared。
+    # 只查 Cookies 不够——Chrome 可能把某个 symlink 替换成真实目录（实测 GPUCache 会），
+    # 那时必须重建，否则登录态写在副本里，discard 就丢了。
+    links = [work / "Default" / n for n in (*_LOGIN_FILES, *_LOGIN_DIRS)]
+    if work.exists() and all(p.is_symlink() and p.exists() for p in links):
+        return str(work)  # 全部有效，幂等跳过
 
     if work.exists():
-        shutil.rmtree(work)  # 上次没正常 discard 的残留，直接重建
+        shutil.rmtree(work)  # 缺链接/残留/损坏，整个重建（不兜底修补，保证一致性）
     shutil.copytree(seed, work, symlinks=True,
                     ignore=shutil.ignore_patterns("Singleton*"))
 
@@ -80,12 +93,9 @@ def prepare_work() -> str:
     work_default = work / "Default"
     work_default.mkdir(parents=True, exist_ok=True)
 
-    # 文件：Cookies + SQLite journal/wal
+    # 文件：Cookies + SQLite journal/wal（全部链接，_link 会为不存在的建空文件）
     for name in _LOGIN_FILES:
-        src = work_default / name
-        dst = defaults / name
-        if dst.exists() or name == "Cookies":
-            _link(src, dst)
+        _link(work_default / name, defaults / name)
 
     # 目录：Local Storage / IndexedDB
     for name in _LOGIN_DIRS:
@@ -100,7 +110,12 @@ def prepare_work() -> str:
 
 
 def discard_work() -> None:
-    """删工作副本。登录态已通过 symlink 写回种子，删它不丢数据。"""
+    """删工作副本。登录态已通过 symlink 写回种子，删它不丢数据。
+
+    Windows 降级：不删（种子就是工作目录，删了登录态就没了）。
+    """
+    if IS_WINDOWS:
+        return
     work = work_dir()
     if work.exists():
         shutil.rmtree(work, ignore_errors=True)

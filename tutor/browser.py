@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
+from pathlib import Path
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -15,6 +17,7 @@ from playwright.sync_api import BrowserContext, sync_playwright
 
 from tutor.config import get_browser, get_cdp_url, get_headless, get_mode
 from tutor.lock import ProfileLock
+from tutor.platform import IS_WINDOWS
 from tutor.profile_seed import lock_path as profile_lock_path
 from tutor.profile_seed import prepare_work
 
@@ -140,7 +143,7 @@ class BrowserSession:
         persistent 模式用 profile 锁（与登录窗口互斥）；进程结束 flock 自动释放。
         """
         if get_mode() == "cdp" and get_cdp_url():
-            lock_path = "/tmp/tutor-cdp.lock"
+            lock_path = str(Path(tempfile.gettempdir()) / "tutor-cdp.lock")
         else:
             lock_path = profile_lock_path()
         if self._lock is None:
@@ -157,13 +160,24 @@ class BrowserSession:
 
 
 def _notify(title: str, body: str, urgency: str = "critical") -> None:
-    """桌面通知（Linux notify-send）；失败静默忽略（不影响主流程）。"""
+    """桌面通知：Linux 用 notify-send，Windows 用 PowerShell 弹窗；失败静默忽略。"""
     try:
-        subprocess.run(
-            ["notify-send", "-u", urgency, title, body],
-            check=False,
-            timeout=5,
-        )
+        if IS_WINDOWS:
+            # PowerShell 系统托盘通知（不需要额外依赖）
+            ps = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                f"$n=New-Object System.Windows.Forms.NotifyIcon; "
+                f"$n.Icon=[System.Drawing.SystemIcons]::Information; "
+                f"$n.Visible=$true; $n.ShowBalloonTip(5000,{title!r},{body!r},"
+                "[System.Windows.Forms.ToolTipIcon]::Info)"
+            )
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                           check=False, timeout=5)
+        else:
+            subprocess.run(
+                ["notify-send", "-u", urgency, title, body],
+                check=False, timeout=5,
+            )
     except Exception:  # noqa: BLE001 - 无通知守护进程/超时忽略
         pass
 

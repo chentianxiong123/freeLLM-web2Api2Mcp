@@ -64,3 +64,26 @@ data/profiles/chrome_work/     ← 工作副本（每次启动从种子复制，
 - 工作副本删掉后下次启动能重建，登录态不丢
 - 前后端回归绿：pytest / build / 主 e2e
 - 服务 api 200，手动「检测」按钮仍能起浏览器测一次登录态
+
+## 6. 跨平台抽象（已实现）
+
+平台差异收在 `tutor/platform.py`，调用方（`browser.py` / `hub.py` / `login_worker.py` / `ui_server.py`）
+完全不判断平台，只用抽象接口：
+
+| 差异点 | 抽象 | POSIX 实现 | Windows 实现 |
+|---|---|---|---|
+| 文件锁 | `ProfileLock(path, timeout)` | `fcntl.flock`（原行为不变） | `msvcrt.locking`；无 msvcrt 时退化为**同 path 共享的进程内锁**（实测修复了"每实例新建锁不互斥"的 bug） |
+| profile 策略 | `prepare_work()` / `discard_work()` | 种子+工作副本+软链（本文档主体） | **完全不管 profile**：直接用种子目录，不建副本/不建软链/不删；Chrome 自己管，膨胀就膨胀（用户要求降级） |
+| 桌面通知 | `_notify()` | `notify-send` | PowerShell `NotifyIcon` 托盘气泡 |
+| 锁路径 | `lock_path()` / CDP 锁 | 种子路径 / `/tmp` | `tempfile.gettempdir()`（不硬编码 `/tmp`） |
+
+`profile_strategy()` 返回 `"seed+work"`（POSIX）或 `"direct"`（Windows），供日志/诊断用。
+
+**Windows 降级是有意的**：symlink 在 Windows 需要管理员/开发者模式，硬塞会导致权限错误；
+用户明确选择"完全不管 profile"换稳定性。代价是 Windows 上 profile 会膨胀、清理靠 Chrome 自己。
+
+## 7. Dockerfile（草稿，未构建未测试）
+
+根目录 `Dockerfile` 是 Linux-only 部署草稿：`python:3.13-slim` + Google Chrome + Xvfb + 中文字体，
+CMD 用 `Xvfb :99` 起虚拟屏再跑 `ui_server.py --host 0.0.0.0:8789`，数据挂 `/app/data` 卷。
+**未 docker build、未运行验证**——只是记录部署形态。Windows 不走此镜像。
