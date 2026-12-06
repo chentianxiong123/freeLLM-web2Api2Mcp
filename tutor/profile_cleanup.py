@@ -39,15 +39,20 @@ def junk_dir() -> Path:
 
 
 def _link_one(src: Path, dst: Path) -> bool:
-    """把 src 指向 dst。已是 symlink 就跳过（幂等）。返回是否新建。"""
-    if src.is_symlink():
+    """把 src 指向 dst。已是有效 symlink 就跳过（幂等）；悬空链接要重建。
+
+    悬空链接（junk 被删后）必须重建：Chrome 对悬空链接行为不一致——
+    有的保持悬空（写不进缓存），有的直接替换成真实目录（种子重新膨胀）。
+    """
+    if src.is_symlink() and src.exists():
         return False
-    if not src.exists():
-        src.mkdir(parents=True, exist_ok=True)
-    if src.is_dir():
-        shutil.rmtree(src)          # 清空现有膨胀内容（登录态不在这里）
-    else:
-        src.unlink()
+    if src.is_symlink():
+        src.unlink()  # 悬空链接，删掉重建
+    elif src.exists():
+        if src.is_dir():
+            shutil.rmtree(src)
+        else:
+            src.unlink()
     dst.mkdir(parents=True, exist_ok=True)
     src.symlink_to(dst, target_is_directory=True)
     return True
