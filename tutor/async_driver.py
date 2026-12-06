@@ -24,6 +24,14 @@ from tutor.driver import (
     TYPING_MAX_LEN,
 )
 
+
+class SelectorError(RuntimeError):
+    """配了选择器但抓不到/抓错——明确报错，不静默返回空。
+
+    没配选择器是正常（该平台没这块能力），返回空；
+    配了却失败 = 配置过期/平台改版，必须暴露，不能藏。
+    """
+
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
@@ -284,31 +292,30 @@ class AsyncWebDriver:
             return False
 
     async def _messages_text(self) -> str:
-        """取消息区文本；exclude_selectors 里的噪声元素（工具栏/建议/推荐）先剔除。"""
+        """取消息区文本；exclude_selectors 里的噪声元素先剔除。
+
+        所有平台都配了 message_list_selector，抓不到 = 配置过期/改版 → 抛错。
+        """
         if not self.p.message_list_selector:
             return ""
-        try:
-            els = self.page.locator(self.p.message_list_selector)
-            n = await els.count()
-            if n == 0:
-                return ""
-            start = n - 1 if self.p.last_message_only else 0
-            excludes = list(self.p.exclude_selectors or [])
-            txt = ""
-            for i in range(start, n):
-                try:
-                    part = await els.nth(i).evaluate(
-                        "(el, ex) => { const c = el.cloneNode(true); "
-                        "ex.forEach(s => c.querySelectorAll(s).forEach(n => n.remove())); "
-                        "return c.innerText; }",
-                        excludes,
-                    )
-                except Exception:  # noqa: BLE001 - 单元素取不到不阻断
-                    continue
-                txt += (part or "") + "\n"
-            return self._normalize(txt)
-        except Exception:  # noqa: BLE001
-            return ""
+        els = self.page.locator(self.p.message_list_selector)
+        n = await els.count()
+        if n == 0:
+            raise SelectorError(
+                f"消息区选择器配了却没命中: {self.p.message_list_selector!r}"
+                f"（平台 {self.p.key}，可能改版了）")
+        start = n - 1 if self.p.last_message_only else 0
+        excludes = list(self.p.exclude_selectors or [])
+        txt = ""
+        for i in range(start, n):
+            part = await els.nth(i).evaluate(
+                "(el, ex) => { const c = el.cloneNode(true); "
+                "ex.forEach(s => c.querySelectorAll(s).forEach(n => n.remove())); "
+                "return c.innerText; }",
+                excludes,
+            )
+            txt += (part or "") + "\n"
+        return self._normalize(txt)
 
     def _normalize(self, text: str) -> str:
         if self.p.anchor_normalize:
@@ -327,36 +334,36 @@ class AsyncWebDriver:
         """
         if not self.p.thinking_selector:
             return ""
-        try:
-            toggle_sel = self.p.thinking_toggle_selector or ""
-            body_sel = self.p.thinking_body_selector or ""
-            # 秘塔形态：思考内容容器（div.reasoning）折叠时**不在 DOM 里**，
-            # 必须先点页面级 toggle 它才存在。所以先点，再找内容。
-            if toggle_sel and not body_sel:
-                tg = self.page.locator(toggle_sel).last
-                if await tg.count() and await tg.is_visible():
-                    # 只在该 toggle 还没展开时点（怎么判断？内容容器不存在 = 没展开）
-                    if await self.page.locator(self.p.thinking_selector).count() == 0:
-                        await tg.click()
-                        await self.page.wait_for_timeout(300)
-            boxes = self.page.locator(self.p.thinking_selector)
-            if await boxes.count() == 0:
-                return ""
-            box = boxes.last
-            # 形态②：另指内容容器；先展开再读
-            if body_sel and toggle_sel:
-                body = box.locator(body_sel).first
-                if await body.count() and not await body.is_visible():
-                    tg = box.locator(toggle_sel).first
-                    if await tg.count():
-                        await tg.click()
-                        await self.page.wait_for_timeout(200)
-            loc = box.locator(body_sel).first if body_sel else box
-            if await loc.count() == 0:
-                return ""
-            return self._normalize(await loc.inner_text())
-        except Exception:  # noqa: BLE001 - 思考区取不到不阻断回答
-            return ""
+        toggle_sel = self.p.thinking_toggle_selector or ""
+        body_sel = self.p.thinking_body_selector or ""
+        # 秘塔形态：思考内容容器（div.reasoning）折叠时**不在 DOM 里**，
+        # 必须先点页面级 toggle 它才存在。所以先点，再找内容。
+        if toggle_sel and not body_sel:
+            tg = self.page.locator(toggle_sel).last
+            if await tg.count() and await tg.is_visible():
+                # 只在该 toggle 还没展开时点（怎么判断？内容容器不存在 = 没展开）
+                if await self.page.locator(self.p.thinking_selector).count() == 0:
+                    await tg.click()
+                    await self.page.wait_for_timeout(300)
+        boxes = self.page.locator(self.p.thinking_selector)
+        if await boxes.count() == 0:
+            raise SelectorError(
+                f"思考区选择器配了却没命中: {self.p.thinking_selector!r}"
+                f"（平台 {self.p.key}，可能改版了）")
+        box = boxes.last
+        # 形态②：另指内容容器；先展开再读
+        if body_sel and toggle_sel:
+            body = box.locator(body_sel).first
+            if await body.count() and not await body.is_visible():
+                tg = box.locator(toggle_sel).first
+                if await tg.count():
+                    await tg.click()
+                    await self.page.wait_for_timeout(200)
+        loc = box.locator(body_sel).first if body_sel else box
+        if await loc.count() == 0:
+            raise SelectorError(
+                f"思考内容选择器配了却没命中: {body_sel!r}（平台 {self.p.key}）")
+        return self._normalize(await loc.inner_text())
 
     async def get_sources(self) -> list[dict]:
         """抓引用来源（url/title/snippet/date）。
@@ -372,44 +379,42 @@ class AsyncWebDriver:
             return []
         fields = self.p.source_fields or {}
         out: list[dict] = []
-        try:
-            items = self.page.locator(self.p.sources_item_selector)
-            n = await items.count()
-            if n == 0 and self.p.sources_trigger_selector:
-                try:
-                    trig = self.page.locator(self.p.sources_trigger_selector).last
-                    if await trig.count():
-                        await trig.click()
-                        await self.page.wait_for_timeout(300)
-                        items = self.page.locator(self.p.sources_item_selector)
-                        n = await items.count()
-                except Exception:  # noqa: BLE001 - 点不开就算了
-                    pass
-            for i in range(n):
-                it = items.nth(i)
-                rec: dict = {}
-                for field, sel in fields.items():
-                    if not sel:
-                        continue
-                    try:
-                        sub = it.locator(sel).first
-                        if await sub.count() == 0:
-                            continue
-                        if field == "title":
-                            a = it.locator(f"{sel} a, a").first
-                            if await a.count():
-                                rec["url"] = await a.get_attribute("href") or ""
-                                rec["title"] = (await a.inner_text()).strip()
-                            else:
-                                rec["title"] = await sub.inner_text()
-                        else:
-                            rec[field] = await sub.inner_text()
-                    except Exception:  # noqa: BLE001
-                        continue
-                if rec:
-                    out.append(rec)
-        except Exception:  # noqa: BLE001
-            return []
+        items = self.page.locator(self.p.sources_item_selector)
+        n = await items.count()
+        if n == 0 and self.p.sources_trigger_selector:
+            trig = self.page.locator(self.p.sources_trigger_selector).last
+            if await trig.count():
+                await trig.click()
+                await self.page.wait_for_timeout(300)
+                items = self.page.locator(self.p.sources_item_selector)
+                n = await items.count()
+        if n == 0:
+            raise SelectorError(
+                f"来源选择器配了却没命中: {self.p.sources_item_selector!r}"
+                f"（平台 {self.p.key}，可能改版了）")
+        for i in range(n):
+            it = items.nth(i)
+            rec: dict = {}
+            for field, sel in fields.items():
+                if not sel:
+                    continue
+                sub = it.locator(sel).first
+                if await sub.count() == 0:
+                    continue
+                if field == "title":
+                    a = it.locator(f"{sel} a, a").first
+                    if await a.count():
+                        rec["url"] = await a.get_attribute("href") or ""
+                        rec["title"] = (await a.inner_text()).strip()
+                    else:
+                        rec["title"] = await sub.inner_text()
+                else:
+                    rec[field] = await sub.inner_text()
+            if rec:
+                out.append(rec)
+        if not out:
+            raise SelectorError(
+                f"来源条数>0 但字段全没抓到: {self.p.source_fields}（平台 {self.p.key}）")
         return out
 
     async def _answer_text(self) -> str:
@@ -420,13 +425,11 @@ class AsyncWebDriver:
         sel = self.p.answer_selector
         if not sel:
             return ""
-        try:
-            loc = self.page.locator(sel)
-            if await loc.count() == 0:
-                return ""
-            return self._normalize(await loc.last.inner_text())
-        except Exception:  # noqa: BLE001
-            return ""
+        loc = self.page.locator(sel)
+        if await loc.count() == 0:
+            raise SelectorError(
+                f"结果区选择器配了却没命中: {sel!r}（平台 {self.p.key}）")
+        return self._normalize(await loc.last.inner_text())
 
     def _extract_answer(self, text: str, prompt: str) -> str:
         norm_prompt = self._normalize(prompt)
