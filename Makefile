@@ -1,5 +1,5 @@
 # Web2MCP 常用命令（标准项目入口）
-# 说明：docker-* 目标是草稿，未构建未验证。
+# docker-* 目标 ⚠️ 不推荐实际使用，见 docs/docker-caveats.md（草稿，未验证）。
 
 PY := ./venv/bin/python
 UI := ui_server.py

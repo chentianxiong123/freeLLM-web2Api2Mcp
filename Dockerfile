@@ -1,8 +1,8 @@
-# Web2MCP Docker 镜像（Linux only）
+# ⚠️ 不推荐实际使用 —— 标准项目形态的草稿，未构建未验证。
 #
-# 说明：本镜像仅用于 Linux 部署。Windows 不支持本项目的种子/symlink profile 策略，
-# 已降级为「不管 profile」的直连模式（见 docs/profile-seed-architecture.md）。
-# 本文件为「假写」草稿——尚未构建、未测试，仅记录部署形态。
+# 硬伤见 docs/docker-caveats.md：Xvfb 无真 GPU（WebGL=SwiftShader 指纹暴露）、
+# 登录窗口看不见要 VNC/X11 转发、通知发不出来。仓库保留此文件仅为形态完整。
+# Windows/macOS 的平台差异见 docs/profile-seed-architecture.md。
 #
 # 用法（草稿，未验证）：
 #   docker build -t web2mcp .

@@ -90,6 +90,11 @@ cd web && pnpm install && pnpm build && cd ..
 控制面板可调：浏览器类型、persistent/cdp、CDP 地址、提问间隔、**超时（默认 180s）**、
 无头模式、平台启停、模式列表、登录态。
 
+> ⚠️ **不建议 Docker 部署**：容器里 Xvfb 无真 GPU（WebGL=SwiftShader 暴露自动化指纹）、
+> 登录窗口看不见要额外 VNC/X11 转发、通知发不出来。仓库里的
+> `Dockerfile` / `docker-compose.yml` 只是标准项目形态的草稿，保留不使用。
+> 详见 [Docker 硬伤说明](docs/docker-caveats.md)。
+
 ## MCP 接入（三步）
 
 1. `list_web_llms()` —— 看有哪些**已启用**上游

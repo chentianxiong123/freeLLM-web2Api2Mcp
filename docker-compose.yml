@@ -1,6 +1,7 @@
-# Web2MCP 容器编排（草稿：未构建未验证）
+# ⚠️ 不推荐实际使用 —— 草稿，未构建未验证。
 #
-# 用法（未验证）：
+# 见 docs/docker-caveats.md：无真 GPU、登录窗口要转发、通知发不出来。
+#
 #   docker compose up -d
 #   docker compose logs -f
 #
