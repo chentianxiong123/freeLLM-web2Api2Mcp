@@ -31,22 +31,24 @@ def check_login(platform: str) -> bool:
         return False
 
 
-def handle_captcha(platform: str) -> None:
-    """验证码处理（系统层统一：弹系统通知叫人处理）。
+def _notify_enabled(kind: str) -> bool:
+    from tutor.config import get_notify_flags
+    f = get_notify_flags()
+    return f["notify"] and f[kind]
 
-    平台差异：通知文案可在 browser.notify_captcha 里按平台定制。
-    notify=false 时静默。
-    """
-    from tutor.config import get_notify
-    if get_notify():
+
+def handle_captcha(platform: str) -> None:
+    """验证码：notify + notify_captcha 都开才弹。"""
+    if _notify_enabled("notify_captcha"):
         notify_captcha(platform)
 
 
 def notify(platform: str, ok: bool = True) -> None:
-    """系统通知（统一 notify-send；notify=false 时静默）。"""
-    from tutor.config import get_notify
-    if get_notify():
-        notify_done(platform, ok)
+    """成功/失败：分别受 notify_success / notify_failure 控制。"""
+    if ok and _notify_enabled("notify_success"):
+        notify_done(platform, True)
+    elif not ok and _notify_enabled("notify_failure"):
+        notify_done(platform, False)
 
 
 __all__ = ["check_login", "handle_captcha", "notify"]

@@ -43,6 +43,8 @@ from tutor.config import (
     get_host,
     get_port,
     get_notify,
+    get_notify_flags,
+    set_notify_flags,
     get_max_log,
     get_theme,
     get_language,
@@ -58,6 +60,7 @@ from tutor.config import (
     set_timeout,
     set_mode,
     set_notify,
+    set_notify_flags,
     set_max_log,
     set_theme,
     set_language,
@@ -220,6 +223,7 @@ class SettingsReq(BaseModel):
     host: str = ""
     port: int | None = None
     notify: bool | None = None
+    notify_flags: dict | None = None
     max_log: int | None = None
     theme: str = ""
     language: str = ""
@@ -571,6 +575,7 @@ def api_settings() -> dict:
         "host": get_host(),
         "port": get_port(),
         "notify": get_notify(),
+        "notify_flags": get_notify_flags(),
         "max_log": get_max_log(),
         "theme": get_theme(),
         "language": get_language(),
@@ -598,6 +603,8 @@ def api_set_settings(req: SettingsReq) -> dict:
         s = _settings(); s["port"] = int(req.port); _save_settings(s)
     if req.notify is not None:
         set_notify(req.notify)
+    if req.notify_flags is not None:
+        set_notify_flags(req.notify_flags)
     if req.max_log is not None:
         set_max_log(req.max_log)
     if req.theme:

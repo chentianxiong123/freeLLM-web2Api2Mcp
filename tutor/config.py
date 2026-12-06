@@ -221,7 +221,11 @@ DEFAULT_SETTINGS = {
     "min_interval": 5.0,     # 提问最小间隔（秒，风控：串行+随机延迟）
     "max_interval": 15.0,    # 提问最大间隔（秒，随机上限）
     "timeout": 180.0,        # 等回答超时（秒）；正常 10~15s，留足上游波动余量
-    "notify": True,          # 系统通知（验证码/失败）
+    # 系统通知（细分：验证码必须人工处理，成功/失败可静音）
+    "notify": True,           # 总开关（false = 全部静音）
+    "notify_captcha": True,   # 验证码（需要人工）
+    "notify_success": False,  # 成功（默认静音，不打扰）
+    "notify_failure": True,   # 失败（需要关注）
     "max_log": 10000,        # 任务日志保留条数
     "password": "",          # 访问密码（空=不启用）
     "ip_whitelist": "",      # IP 白名单（逗号分隔，空=不限）
@@ -337,6 +341,22 @@ def get_port() -> int:
 
 def get_notify() -> bool:
     return bool(_settings().get("notify", True))
+
+
+def get_notify_flags() -> dict:
+    s = _settings()
+    return {k: bool(s.get(k, d)) for k, d in (
+        ("notify", True), ("notify_captcha", True),
+        ("notify_success", False), ("notify_failure", True),
+    )}
+
+
+def set_notify_flags(d: dict) -> None:
+    s = _settings()
+    for k in ("notify", "notify_captcha", "notify_success", "notify_failure"):
+        if k in d:
+            s[k] = bool(d[k])
+    _save_settings(s)
 
 
 def set_notify(on: bool) -> None:

@@ -22,6 +22,7 @@ export interface Settings {
   host?: string
   port?: number
   notify?: boolean
+  notify_flags?: { notify: boolean; notify_captcha: boolean; notify_success: boolean; notify_failure: boolean }
   max_log?: number
   theme?: 'light' | 'dark' | 'system'
   language?: 'zh-CN' | 'en'

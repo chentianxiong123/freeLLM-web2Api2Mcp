@@ -167,16 +167,30 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
                 </label>
               ))}
             </div>
-            <div className="mt-3 flex items-center justify-between">
-              <label className="flex items-center gap-2 text-sm">
-                <Bell className="h-4 w-4" />
-                <input type="checkbox" checked={!!s.notify}
-                  onChange={(e) => setS({ ...s, notify: e.target.checked })} />
-                {t('settings.notify')}
-              </label>
+            <div className="mt-3 rounded-md border p-3">
+              <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <Bell className="h-4 w-4" /> {t('settings.notify')}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {([
+                  ['notify', t('settings.notify')],
+                  ['notify_captcha', t('settings.notifyCaptcha')],
+                  ['notify_success', t('settings.notifySuccess')],
+                  ['notify_failure', t('settings.notifyFailure')],
+                ] as const).map(([k, label]) => (
+                  <label key={k} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={!!s.notify_flags?.[k]}
+                      onChange={(e) => setS({ ...s,
+                        notify_flags: { ...s.notify_flags!, [k]: e.target.checked } } as Settings)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="mt-3 flex justify-end">
               <Button variant="outline" onClick={() => save({
                 min_interval: s.min_interval, max_interval: s.max_interval,
-                timeout: s.timeout, max_log: s.max_log, notify: s.notify,
+                timeout: s.timeout, max_log: s.max_log, notify_flags: s.notify_flags,
               })}>{t('common.save')}</Button>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">{t('settings.behaviorHint')}</p>
