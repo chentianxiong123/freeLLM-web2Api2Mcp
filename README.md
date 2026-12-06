@@ -94,6 +94,8 @@ cd web && pnpm install && pnpm build && cd ..
 > 登录窗口看不见要额外 VNC/X11 转发、通知发不出来。仓库里的
 > `Dockerfile` / `docker-compose.yml` 只是标准项目形态的草稿，保留不使用。
 > 详见 [Docker 硬伤说明](docs/docker-caveats.md)。
+>
+> 多端适配（Windows/macOS/Linux，代码适配但未实机测）见 [平台适配清单](docs/platform-support.md)。
 
 ## MCP 接入（三步）
 

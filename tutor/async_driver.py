@@ -12,6 +12,8 @@ import time
 
 from playwright.async_api import Locator, Page
 
+from tutor.platform import IS_MACOS
+
 from tutor.config import Provider
 from tutor import sysapi
 from tutor.driver import (
@@ -198,7 +200,11 @@ class AsyncWebDriver:
         except Exception:  # noqa: BLE001
             pass
         try:
-            await self.page.keyboard.press(self.p.new_chat_shortcut)
+            # macOS 的 Command 键在 Playwright 里是 Meta；配置里统一写 Control
+            shortcut = self.p.new_chat_shortcut
+            if IS_MACOS and shortcut.startswith("Control+"):
+                shortcut = "Meta+" + shortcut[len("Control+"):]
+            await self.page.keyboard.press(shortcut)
             if wait_ms:
                 await self.page.wait_for_timeout(wait_ms)
         except Exception:  # noqa: BLE001

@@ -13,6 +13,8 @@ import time
 
 from playwright.sync_api import Locator, Page
 
+from tutor.platform import IS_MACOS
+
 from tutor.config import Provider
 
 
@@ -108,7 +110,10 @@ class WebDriver:
         except Exception:  # noqa: BLE001
             pass
         try:
-            self.page.keyboard.press(self.p.new_chat_shortcut)
+            shortcut = self.p.new_chat_shortcut
+            if IS_MACOS and shortcut.startswith("Control+"):
+                shortcut = "Meta+" + shortcut[len("Control+"):]
+            self.page.keyboard.press(shortcut)
             if wait_ms:
                 self.page.wait_for_timeout(wait_ms)
         except Exception:  # noqa: BLE001
