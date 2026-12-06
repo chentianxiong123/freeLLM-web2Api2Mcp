@@ -104,8 +104,11 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             await drv.send(prompt)
             answer = await drv.wait_answer(prompt, timeout=timeout)
             # 思考区（输出的一部分）+ 引用来源（输入的一部分）
-            thinking = await drv.get_thinking()
-            sources = await drv.get_sources()
+            # 功能开关：关掉就不抓（省 token/时间），账上相应字段为 0
+            from tutor.config import get_flags
+            flags = get_flags()
+            thinking = await drv.get_thinking() if flags["feature_thinking"] else ""
+            sources = await drv.get_sources() if flags["feature_sources"] else []
             result_cid = cid or await drv.current_cid()
             result_url = page.url
 

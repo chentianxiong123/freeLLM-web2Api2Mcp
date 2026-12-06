@@ -25,6 +25,9 @@ export interface Settings {
   max_log?: number
   theme?: 'light' | 'dark' | 'system'
   language?: 'zh-CN' | 'en'
+  password_set?: boolean
+  ip_whitelist?: string
+  flags?: { feature_thinking: boolean; feature_sources: boolean; feature_screenshots: boolean }
 }
 
 export interface BrowserInfo {
@@ -44,8 +47,25 @@ export interface TaskStatus {
   error?: string
 }
 
+/** 访问密码存 localStorage；每次请求带 Bearer */
+export const getPassword = () => localStorage.getItem('web2mcp_password') || ''
+export const setPasswordLocal = (v: string) => {
+  if (v) localStorage.setItem('web2mcp_password', v)
+  else localStorage.removeItem('web2mcp_password')
+}
+function authHeaders(): Record<string, string> {
+  const p = getPassword()
+  return p ? { Authorization: `Bearer ${p}` } : {}
+}
+
 async function j<T>(url: string, opt?: RequestInit): Promise<T> {
-  const r = await fetch(url, opt)
+  const r = await fetch(url, {
+    ...opt,
+    headers: { ...authHeaders(), ...(opt?.headers || {}) },
+  })
+  if (r.status === 401 && getPassword()) {
+    setPasswordLocal('')  // 密码错了，清掉让重新输入
+  }
   if (!r.ok) {
     const text = await r.text().catch(() => '')
     throw new Error(text.slice(0, 200) || String(r.status))
@@ -55,7 +75,7 @@ async function j<T>(url: string, opt?: RequestInit): Promise<T> {
 
 const json = (body: unknown): RequestInit => ({
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
+  headers: { 'Content-Type': 'application/json', ...authHeaders() },
   body: JSON.stringify(body),
 })
 
@@ -164,6 +184,7 @@ export const api = {
   browser: () => j<BrowserInfo>('/api/browser'),
   setBrowser: (value: string) => j<BrowserInfo>('/api/browser', json({ value })),
   settings: () => j<Settings>('/api/settings'),
+  login: (password: string) => j<{ ok: boolean }>('/api/login', json({ password })),
   setSettings: (s: Partial<Settings>) => j<Settings>('/api/settings', json(s)),
   services: () => j<Record<string, never>>('/api/services'),
   /** 某平台支持的模式（模型） */

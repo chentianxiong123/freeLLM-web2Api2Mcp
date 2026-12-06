@@ -61,6 +61,12 @@ from tutor.config import (
     set_max_log,
     set_theme,
     set_language,
+    get_password,
+    set_password,
+    get_ip_whitelist,
+    set_ip_whitelist,
+    get_flags,
+    set_flags,
     load_providers,
 )
 
@@ -121,6 +127,35 @@ async def _startup_login_check() -> None:
 
 app = FastAPI(title="Web2MCP 控制台", lifespan=_lifespan)
 app.mount("/mcp", _mcp_app, name="mcp")
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    """访问密码：settings.password 非空时，/api/* 和 /mcp/* 需 Bearer 密码。
+
+    静态资源（/assets/*、/）和 /api/login 放行，否则页面都打不开。
+    """
+    from tutor.config import get_password
+    password = get_password()
+    path = request.url.path
+    if password and (path.startswith("/api/") or path.startswith("/mcp/")) \
+            and path != "/api/login":
+        auth = request.headers.get("authorization", "")
+        supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        if supplied != password:
+            return JSONResponse({"error": "需要访问密码（Authorization: Bearer <password>）"},
+                                status_code=401)
+    return await call_next(request)
+
+
+@app.post("/api/login")
+def api_login(req: dict) -> dict:
+    """校验密码；成功返回 ok，前端存 localStorage。"""
+    from tutor.config import get_password
+    password = get_password()
+    if not password or req.get("password") == password:
+        return {"ok": True}
+    return JSONResponse({"ok": False}, status_code=401)
 
 
 @app.middleware("http")
@@ -188,6 +223,9 @@ class SettingsReq(BaseModel):
     max_log: int | None = None
     theme: str = ""
     language: str = ""
+    password: str | None = None
+    ip_whitelist: str | None = None
+    flags: dict | None = None
     headless: bool | None = None
 
 
@@ -536,6 +574,9 @@ def api_settings() -> dict:
         "max_log": get_max_log(),
         "theme": get_theme(),
         "language": get_language(),
+        "password_set": bool(get_password()),  # 不回传明文，只回传是否已设置
+        "ip_whitelist": ",".join(get_ip_whitelist()),
+        "flags": get_flags(),
     }
 
 
@@ -563,6 +604,12 @@ def api_set_settings(req: SettingsReq) -> dict:
         set_theme(req.theme)
     if req.language:
         set_language(req.language)
+    if req.password is not None:
+        set_password(req.password)
+    if req.ip_whitelist is not None:
+        set_ip_whitelist(req.ip_whitelist)
+    if req.flags is not None:
+        set_flags(req.flags)
     return api_settings()
 
 

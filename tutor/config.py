@@ -223,6 +223,11 @@ DEFAULT_SETTINGS = {
     "timeout": 180.0,        # 等回答超时（秒）；正常 10~15s，留足上游波动余量
     "notify": True,          # 系统通知（验证码/失败）
     "max_log": 10000,        # 任务日志保留条数
+    "password": "",          # 访问密码（空=不启用）
+    "ip_whitelist": "",      # IP 白名单（逗号分隔，空=不限）
+    "feature_thinking": True,   # 抓思考区
+    "feature_sources": True,    # 抓引用来源
+    "feature_screenshots": False,  # 失败截图（预留）
     # 界面（前端即时生效）
     "theme": "system",      # light / dark / system
     "language": "zh-CN",    # zh-CN / en
@@ -368,6 +373,36 @@ def set_language(v: str) -> None:
     if v not in ALLOWED_LANGUAGES:
         raise ValueError(f"语言必须是 {ALLOWED_LANGUAGES}")
     s = _settings(); s["language"] = v; _save_settings(s)
+
+
+def get_password() -> str:
+    return str(_settings().get("password", ""))
+
+
+def set_password(v: str) -> None:
+    s = _settings(); s["password"] = str(v); _save_settings(s)
+
+
+def get_ip_whitelist() -> list[str]:
+    return [x.strip() for x in str(_settings().get("ip_whitelist", "")).split(",") if x.strip()]
+
+
+def set_ip_whitelist(v: str) -> None:
+    s = _settings(); s["ip_whitelist"] = str(v); _save_settings(s)
+
+
+def get_flags() -> dict:
+    s = _settings()
+    return {k: bool(s.get(k, True if k != "feature_screenshots" else False))
+            for k in ("feature_thinking", "feature_sources", "feature_screenshots")}
+
+
+def set_flags(d: dict) -> None:
+    s = _settings()
+    for k in ("feature_thinking", "feature_sources", "feature_screenshots"):
+        if k in d:
+            s[k] = bool(d[k])
+    _save_settings(s)
 
 
 def profile_dir() -> str:
