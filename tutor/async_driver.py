@@ -83,6 +83,46 @@ _OBSERVER_TICK_JS = r"""() => {
   return st.done ? 'done' : false;
 }"""
 
+# MutationObserver + debounce：只在 DOM 变化时重算，安静后判定完成。
+# 长上下文友好：流式 chunk 期间每次变化读一次（必要），安静后只读一次确认，
+# 不再是 Python 每 50ms 空转读全量文本。
+# tickSrc：把 tick 函数源码传进来，Promise 内重建它。
+_WAIT_PROMISE_JS = r"""([timeoutMs, tickSrc, needStable]) => new Promise((resolve) => {
+  const c = window.__wait_cfg, st = window.__wait_state;
+  if (!c || !st) { resolve('timeout'); return; }
+  const tick = eval('(' + tickSrc + ')');
+  let debounce = null, quiet = null, finished = false;
+  const finish = (v) => { if (finished) return; finished = true;
+    if (debounce) clearTimeout(debounce);
+    if (quiet) clearTimeout(quiet);
+    obs.disconnect(); resolve(v); };
+  // 安静窗口：debounce 后再等 needStable×120ms 无新变化 → 重读一次确认完成
+  const onQuiet = () => {
+    // 安静后连 tick needStable 次，推进 tick 内部的稳定计数（文本未变则累加）
+    let s = false;
+    for (let i = 0; i < needStable; i++) { s = tick(); if (s === 'captcha') break; }
+    if (s === 'captcha') finish('captcha');
+    else if (s === 'done') finish('done');
+  };
+  const onChange = () => {
+    if (debounce) clearTimeout(debounce);
+    if (quiet) clearTimeout(quiet);
+    // 先 tick 一次（captcha 优先 + 更新状态）
+    const s = tick();
+    if (s === 'captcha') { finish('captcha'); return; }
+    if (s === 'done') { finish('done'); return; }
+    // DOM 还在变 → 重新排安静窗口
+    debounce = setTimeout(() => {
+      quiet = setTimeout(onQuiet, Math.max(120, needStable * 120));
+    }, 120);
+  };
+  const obs = new MutationObserver(onChange);
+  obs.observe(document.body || document.documentElement,
+              {subtree: true, childList: true, characterData: true});
+  onChange();  // 立即判一次（可能已完成）
+  setTimeout(() => finish('timeout'), timeoutMs);
+})"""
+
 # ---- 全局输入锁（跨页面的鼠标/键盘是浏览器全局状态）----
 # CDP `Input.dispatchMouseEvent` 走的是**浏览器级**输入管道：
 #   ① 鼠标位置是全局的 → 两个页面同时发会互相覆盖
@@ -466,11 +506,14 @@ class AsyncWebDriver:
         return ans or text
 
     async def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
-        """等回答完成。Python 层短轮询 + 浏览器内 tick 状态机。
+        """等回答完成：浏览器内 MutationObserver + Promise，Python 零轮询。
 
-        不用 wait_for_function：它在 goto_session 导航后 context 变化时，
-        即使 tick 已 done 也不会 resolve（实测超时但 tick='done'）。
-        Python 层 evaluate 每次都在当前 context 执行，不受导航影响。
+        长上下文友好：只在 DOM 真变化时重算（debounce），不在 Python 侧
+        每 50ms 把整段回答 clone+normalize 一遍。
+
+        不用 wait_for_function：它在 goto_session 导航后 context 变化时
+        即使 tick 已 done 也不 resolve（实测）。这里在 goto 之后才装 observer，
+        且用 evaluate 返回的 Promise（Playwright 自动 await）。
         失败就抛错，不藏。
         """
         deadline = time.monotonic() + timeout
@@ -478,59 +521,32 @@ class AsyncWebDriver:
         need_stable = STABLE_ROUNDS if gen_sel else (
             self.p.fallback_stable_rounds or FALLBACK_STABLE)
         exclude = (self.p.exclude_selectors or ())
-        # Playwright 专有 text= 语法在浏览器 JS 里用 body 文本匹配
         captcha_css = ",".join(s for s in CAPTCHA_SELECTORS if not s.startswith("text="))
         captcha_texts = [s[5:] for s in CAPTCHA_SELECTORS if s.startswith("text=")]
-        captcha_notified = False
+        cfg = [self.p.message_list_selector, gen_sel, need_stable,
+               exclude[0] if exclude else "", prompt, captcha_css, captcha_texts]
 
-        while time.monotonic() < deadline:
-            # 导航后 __wait_state 可能丢失（页面重载）→ 每次确保 init 过
-            if not await self.page.evaluate("() => !!window.__wait_state"):
-                await self.page.evaluate(_OBSERVER_INIT_JS, [
-                    self.p.message_list_selector, gen_sel, need_stable,
-                    exclude[0] if exclude else "", prompt,
-                    captcha_css, captcha_texts,
-                ])
-            state = await self.page.evaluate(_OBSERVER_TICK_JS)
-            if state is False or state is None:
-                await asyncio.sleep(0.05)
-                continue
+        # 装 observer 的 Promise：DOM 变化 → debounce → tick → done/captcha 时 resolve
+        await self.page.evaluate(_OBSERVER_INIT_JS, cfg)
+        state = await self.page.evaluate(_WAIT_PROMISE_JS,
+                                         [timeout * 1000, _OBSERVER_TICK_JS, need_stable])
+
+        if state == 'captcha':
+            if self.headless:
+                raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
+            sysapi.handle_captcha(self.p.key)
+            # 等人工处理：再挂一次 Promise（验证码消失后继续等回答）
+            state = await self.page.evaluate(_WAIT_PROMISE_JS,
+                                             [CAPTCHA_WAIT * 1000, _OBSERVER_TICK_JS, need_stable])
             if state == 'captcha':
-                if self.headless:
-                    raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
-                if not captcha_notified:
-                    sysapi.handle_captcha(self.p.key)
-                    captcha_notified = True
-                    deadline = max(deadline, time.monotonic() + CAPTCHA_WAIT)
-                # 等验证码消失（短轮询，同样不受导航影响）
-                while time.monotonic() < deadline:
-                    gone = await self.page.evaluate(
-                        "([css, texts]) => {"
-                        "for (const e of document.querySelectorAll(css)) {"
-                        "  const s = getComputedStyle(e);"
-                        "  if (s.display !== 'none' && s.visibility !== 'hidden' && e.offsetParent) return false;"
-                        "}"
-                        "const body = (document.body?.innerText || '').replace(/\\s+/g, ' ');"
-                        "return !texts.some(t => body.includes(t));"
-                        "}", [captcha_css, captcha_texts])
-                    if gone:
-                        break
-                    await asyncio.sleep(0.2)
-                # 验证码消失，重置状态机继续等同一个回答
-                await self.page.evaluate(_OBSERVER_INIT_JS, [
-                    self.p.message_list_selector, gen_sel, need_stable,
-                    exclude[0] if exclude else "", prompt,
-                    captcha_css, captcha_texts,
-                ])
-                continue
-            # state == 'done'
-            txt = await self._messages_text()
-            if not txt:
-                raise TimeoutError("等待回答超时")
-            direct = await self._answer_text()
-            return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
-        raise TimeoutError("等待回答超时（含验证码人工处理期）")
-
+                raise CaptchaError("验证码人工处理超时")
+        if state != 'done':
+            raise TimeoutError("等待回答超时")
+        txt = await self._messages_text()
+        if not txt:
+            raise TimeoutError("等待回答超时（回答区为空）")
+        direct = await self._answer_text()
+        return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
 
     async def check_logged_in(self) -> bool:
         """用平台配置判断登录态。
