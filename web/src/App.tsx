@@ -276,6 +276,7 @@ function TasksPanel({ tasks, usage, plats }: {
                         variant={
                           t.status === 'done' ? 'success' : t.status === 'error' ? 'destructive' : 'secondary'
                         }
+                        title={t.error || t.url || undefined}
                       >
                         {t.status}
                       </Badge>

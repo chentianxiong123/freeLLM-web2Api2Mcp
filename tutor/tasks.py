@@ -132,7 +132,8 @@ _LOG_LOCK = threading.Lock()
 def _log_task(tid: str, platform: str, status: str,
               *, tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
               duration_ms: int = 0, consumer: str = "", model: str = "",
-              thinking_tokens: int = 0, sources_count: int = 0) -> None:
+              thinking_tokens: int = 0, sources_count: int = 0,
+              error: str = "", url: str = "") -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
             "task_id": tid, "platform": platform,
@@ -143,6 +144,8 @@ def _log_task(tid: str, platform: str, status: str,
             "model": model,        # 上游模式（握手时定死）
             "thinking_tokens": thinking_tokens,  # 思考区（OpenAI reasoning_tokens）
             "sources_count": sources_count,      # 引用来源条数（检索注入的信号）
+            "error": error[:200],  # 失败证据：异常类型+消息（成功为空）
+            "url": url[:300],      # 失败时的页面 URL（诊断用）
         })
         del _LOG[_LOG_MAX:]
 
@@ -180,7 +183,8 @@ def estimate_tokens(text: str) -> int:
 def log_task(platform: str, status: str,
              tokens_in: int = 0, tokens_out: int = 0, cached_tokens: int = 0,
              duration_ms: int = 0, consumer: str = "", model: str = "",
-             thinking_tokens: int = 0, sources_count: int = 0) -> str:
+             thinking_tokens: int = 0, sources_count: int = 0,
+             error: str = "", url: str = "") -> str:
     """记一条**用量日志**（每次调用一条，字段对齐 OpenAI usage，见 docs/token-accounting.md）。
 
     tokens_in = 总输入（含缓存），tokens_out = 输出（含思考区），
@@ -192,7 +196,8 @@ def log_task(platform: str, status: str,
     _log_task(tid, platform, status,
               tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached_tokens,
               duration_ms=duration_ms, consumer=consumer, model=model,
-              thinking_tokens=thinking_tokens, sources_count=sources_count)
+              thinking_tokens=thinking_tokens, sources_count=sources_count,
+              error=error, url=url)
     _persist_log()
     return tid
 
@@ -231,7 +236,8 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
                 model: str = "",
                 duration_ms: int = 0,
                 thinking: str = "",
-                sources: list[dict] | None = None) -> None:
+                sources: list[dict] | None = None,
+                error: str = "", url: str = "") -> None:
     """一次调用的完整记账（口径对齐 OpenAI usage，见 docs/token-accounting.md）。
 
       cached       = history_before（历史前缀，上游复用）
@@ -308,7 +314,8 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
              tokens_in=tokens_in, tokens_out=tokens_out, cached_tokens=cached,
              duration_ms=duration_ms, consumer=consumer,
              model=model,
-             thinking_tokens=thinking_tokens, sources_count=len(sources or []))
+             thinking_tokens=thinking_tokens, sources_count=len(sources or []),
+             error=error, url=url)
 
 
 def task_log() -> list[dict]:

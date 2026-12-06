@@ -157,7 +157,9 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
             # 失败也算输入：上游确实被问了，输出为 0
             tasks.record_call(platform, consumer, prompt, "", ok=False,
                               model=model,
-                              duration_ms=int((time.time() - t0) * 1000))
+                              duration_ms=int((time.time() - t0) * 1000),
+                              error=f"{type(exc).__name__}: {exc}",
+                              url=page.url if 'page' in locals() and page is not None else '')
             raise
 
 

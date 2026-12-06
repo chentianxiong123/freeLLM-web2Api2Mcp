@@ -74,6 +74,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     await hub.start()
 
     # 平台锁：同域名严禁并发，跨域名不互斥
+    page = None
     async with hub.lock(platform):
         try:
             await _rate_limit_async(platform)
@@ -125,8 +126,13 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)
+            # 环境修复（非兜底）：本次照常报错，但把 page 标记不健康，
+            # 下次请求前重建——不让下一次复用可能僵死的 page。
+            hub.mark_unhealthy(platform)
             # 失败也算输入：上游确实被问了，输出为 0
             tasks.record_call(platform, consumer, prompt, "", ok=False,
                               model=model,
-                              duration_ms=int((time.time() - t0) * 1000))
+                              duration_ms=int((time.time() - t0) * 1000),
+                              error=f"{type(exc).__name__}: {exc}",
+                              url=getattr(page, 'url', '') if page is not None else '')
             raise

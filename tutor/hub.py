@@ -62,6 +62,7 @@ class BrowserHub:
         self._browser = None
         self._cdp = False
         self._pages: dict[str, Page] = {}
+        self._unhealthy: set[str] = set()  # 失败过的平台：下次建页前重建
         self._locks: dict[str, asyncio.Lock] = {}
         self._op_lock_obj: asyncio.Lock | None = None  # 惰性（避免跨循环绑定）
 
@@ -129,9 +130,25 @@ class BrowserHub:
                     pass
 
     async def ensure_page(self, key: str) -> Page:
-        """为平台建/复用 page；创建后立即导航到平台 URL（不留 about:blank 空页）。"""
+        """为平台建/复用 page。标记为不健康的平台先关旧页重建（失败恢复）。"""
         async with self._op_lock():
+            if key in self._unhealthy:
+                self._unhealthy.discard(key)
+                old = self._pages.pop(key, None)
+                if old is not None and not old.is_closed():
+                    try:
+                        await old.close()
+                    except Exception:  # noqa: BLE001
+                        pass
             return await self._ensure_page_locked(key)
+
+    def mark_unhealthy(self, key: str) -> None:
+        """标记某平台的 page 不健康：下次 ensure_page 时重建。
+
+        这不是兜底——本次请求照样明确报错；只是修复环境状态，
+        不让下一次请求复用可能僵死的 page。
+        """
+        self._unhealthy.add(key)
 
     async def _ensure_page_locked(self, key: str) -> Page:
         provider = get_provider(key)
@@ -211,4 +228,5 @@ class BrowserHub:
         self._browser = None
         self._pw = None
         self._pages = {}
+        self._unhealthy.clear()
         self._locks = {}

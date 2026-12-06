@@ -104,6 +104,10 @@ export interface TaskLog {
   consumer?: string
   /** 上游模式（握手时定死） */
   model?: string
+  /** 失败证据：异常类型+消息（成功为空） */
+  error?: string
+  /** 失败时的页面 URL */
+  url?: string
 }
 
 /** 累计 token 统计（口径同 chat-clone usage_log 聚合） */
