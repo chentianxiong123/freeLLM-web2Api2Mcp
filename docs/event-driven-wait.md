@@ -13,14 +13,12 @@
 - 每帧 tick：读消息文本 → 判生成中 → 稳定计数 → done
 - **不用 MutationObserver**：它只在 DOM 变化时触发，最后一次回答写入后
   无更多变化，稳定计数卡在 0（实测超时 60s）。rAF 每帧执行不会有这问题。
-- 回退：注入/等待失败时用老的 sleep 轮询（`_wait_answer_poll`）
 
 ### mock 快速模式（`fast_mode` 配置，仅测试用）
 - mock 平台配置 `fast_mode=true`
 - `new_chat` 跳过 2s 固定等待
 - `send` 用纯 click + fill，跳过拟人鼠标轨迹（12-22 步）和逐字延迟
-- `wait_answer` 用 50ms 短轮询（实测 `wait_for_function` 在多 page 并发时被串行化，
-  fast_mode 不用它；真实平台仍用事件驱动）
+- `wait_answer` 真实平台与 mock 统一用事件驱动，无回退、无老轮询
 - 真实平台默认 `fast_mode=false`，行为不变
 
 ### 并发测试修正
@@ -39,5 +37,11 @@ wait_answer     2.09s     0.06s（事件驱动）
 
 主 e2e 全链路：49s → 23s
 ⑪ 重复提问：11.37s → 4.65s
+
+## 无回退原则
+
+`wait_answer` **没有回退、没有兜底**：注入失败 / 等待失败 / 超时 → 直接抛错。
+之前有个 `_wait_answer_poll`（老 sleep 轮询）作为「回退」，已删除——
+失败就让它暴露，偷偷换一条路只会把错误藏起来。
 
 验证：46 pytest 绿 + 主 e2e 全绿 + 并发 e2e 11 项全绿 + build 绿

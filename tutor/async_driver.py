@@ -24,8 +24,6 @@ from tutor.driver import (
     TYPING_MAX_LEN,
 )
 
-POLL = 2.0  # wait_answer 轮询间隔（秒）
-
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
@@ -452,63 +450,28 @@ class AsyncWebDriver:
         return ans or text
 
     async def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
-        # mock 快速模式：用短间隔轮询（避免 wait_for_function 在多 page 并发时串行化）
-        if self.p.fast_mode:
-            return await self._wait_answer_poll(prompt, timeout, poll=0.05)
-        # 真实平台：事件驱动 rAF 状态机（wait_for_function 按帧推进）
+        # 事件驱动：浏览器内 rAF 状态机（wait_for_function 按帧推进）。
+        # 没有回退、没有兜底：失败就抛错，不藏。
         deadline = time.monotonic() + timeout
         gen_sel = self.p.generating_selector or ""
         need_stable = STABLE_ROUNDS if gen_sel else (
             self.p.fallback_stable_rounds or FALLBACK_STABLE)
         exclude = (self.p.exclude_selectors or ())
-        try:
-            await self.page.evaluate(_OBSERVER_INIT_JS, [
-                self.p.message_list_selector, gen_sel, need_stable,
-                exclude[0] if exclude else "", prompt,
-            ])
-            await self.page.wait_for_function(
-                _OBSERVER_TICK_JS,
-                timeout=int((deadline - time.monotonic()) * 1000),
-                polling=100,  # 固定 100ms：rAF 在后台 tab 被节流不触发（实测并发挂住）
-            )
-            txt = await self._messages_text()
-            if txt:
-                direct = await self._answer_text()
-                return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
-        except Exception:  # noqa: BLE001 - 超时/异常回退老轮询
-            return await self._wait_answer_poll(prompt, timeout)
-        raise TimeoutError("等待回答超时")
+        await self.page.evaluate(_OBSERVER_INIT_JS, [
+            self.p.message_list_selector, gen_sel, need_stable,
+            exclude[0] if exclude else "", prompt,
+        ])
+        await self.page.wait_for_function(
+            _OBSERVER_TICK_JS,
+            timeout=int((deadline - time.monotonic()) * 1000),
+            polling=100,  # 固定 100ms：rAF 在后台 tab 被节流不触发
+        )
+        txt = await self._messages_text()
+        if not txt:
+            raise TimeoutError("等待回答超时")
+        direct = await self._answer_text()
+        return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
 
-    async def _wait_answer_poll(self, prompt: str, timeout: float = 90.0,
-                                poll: float | None = None) -> str:
-        """回退：老的 sleep 轮询实现。poll 可缩短（mock 快速模式）。"""
-        poll = poll or POLL
-        deadline = time.monotonic() + timeout
-        last, stable, saw_gen = "", 0, False
-        while time.monotonic() < deadline:
-            await self._wait_captcha(deadline)
-            txt = await self._messages_text()
-            if txt:
-                if self._normalize(txt).strip() == self._normalize(prompt).strip():
-                    continue
-                gen = await self._generating()
-                if gen:
-                    saw_gen = True
-                    continue
-                if txt == last:
-                    stable += 1
-                else:
-                    stable, last = 0, txt
-                need = STABLE_ROUNDS if saw_gen else (
-                    self.p.fallback_stable_rounds or FALLBACK_STABLE
-                )
-                if stable >= need:
-                    direct = await self._answer_text()
-                    if direct:
-                        return direct[: self.p.answer_max_len]
-                    return self._extract_answer(txt, prompt)
-            await asyncio.sleep(poll)
-        raise TimeoutError("等待回答超时")
 
     async def check_logged_in(self) -> bool:
         """用平台配置判断登录态（配合 login_signals 的前置实现）。
