@@ -82,7 +82,14 @@ def main() -> int:
     finally:
         lock.release()
 
-    print("登录窗口已关闭，登录态已保存在持久化 profile。", file=sys.stderr)
+    # 关窗后清理膨胀目录（History/Cache 等），登录态三件套保留
+    from tutor.profile_cleanup import cleanup_profile
+    r = cleanup_profile()
+    print(
+        f"登录窗口已关闭，登录态已保存在持久化 profile。"
+        f"[瘦身 {r['before_kb']}KB→{r['after_kb']}KB, 删 {r['removed']} 项]",
+        file=sys.stderr,
+    )
     return 0
 
 
