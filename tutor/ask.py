@@ -7,7 +7,7 @@ import random
 import threading
 import time
 
-from tutor.browser import BrowserSession, minimize_window, restore_window
+from tutor.browser import BrowserSession, hide_window
 from tutor.config import DATA_DIR, get_interval, get_provider, load_providers
 from tutor.driver import WebDriver
 from tutor import sessions, tasks
@@ -113,29 +113,27 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
             with bs.session() as ctx:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 _open_ready(page, provider)
-                minimize_window(page)  # 提问时最小化窗口（无感，不抢焦点）
-                try:
-                    drv = WebDriver(page, provider)
-                    # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
-                    entry = sessions.pool.get(consumer) or {}
-                    model = entry.get("model", "")
-                    cid = entry.get("cid") or conversation_id
-                    if entry.get("url"):
-                        drv.goto_session(entry["url"])
-                    elif cid:
-                        drv.resume(cid)
-                    else:
-                        drv.new_chat()
-                    drv.set_model(model)
-                    drv.send(prompt)
-                    answer = drv.wait_answer(prompt, timeout=90.0)
-                    # 思考区（输出的一部分）+ 引用来源（输入的一部分）
-                    thinking = drv.get_thinking()
-                    sources = drv.get_sources()
-                    result_cid = cid or drv.current_cid()
-                    result_url = page.url
-                finally:
-                    restore_window(page)  # 答完恢复窗口
+                # 窗口持续性移出屏幕（一次性，不切来切去）
+                hide_window(page)
+                drv = WebDriver(page, provider)
+                # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
+                entry = sessions.pool.get(consumer) or {}
+                model = entry.get("model", "")
+                cid = entry.get("cid") or conversation_id
+                if entry.get("url"):
+                    drv.goto_session(entry["url"])
+                elif cid:
+                    drv.resume(cid)
+                else:
+                    drv.new_chat()
+                drv.set_model(model)
+                drv.send(prompt)
+                answer = drv.wait_answer(prompt, timeout=90.0)
+                # 思考区（输出的一部分）+ 引用来源（输入的一部分）
+                thinking = drv.get_thinking()
+                sources = drv.get_sources()
+                result_cid = cid or drv.current_cid()
+                result_url = page.url
             scheduler.commit(platform)
             # 写回持久化池（存真实 URL，续接直跳）
             if result_cid:

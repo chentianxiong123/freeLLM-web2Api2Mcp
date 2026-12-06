@@ -41,6 +41,7 @@ async def _rate_limit_async(platform: str) -> None:
 
 
 
+
 async def _open_ready_async(page, provider) -> None:
     """跳转平台页并等就绪元素（async）。"""
     await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
@@ -91,6 +92,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 await drv.new_chat()
 
             await drv.set_model(model)
+            # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
             await drv.send(prompt)
             answer = await drv.wait_answer(prompt, timeout=timeout)
             # 思考区（输出的一部分）+ 引用来源（输入的一部分）

@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from contextlib import contextmanager
 from typing import Iterator
@@ -74,14 +73,10 @@ class BrowserSession:
         else:
             # persistent 模式：自带持久化 profile（登录一次，之后复用）
             self._cdp = False
-            from tutor import xvfb
-            xvfb_display = xvfb.ensure()
-            if xvfb_display:
-                os.environ["DISPLAY"] = xvfb_display
             self._context = self._pw.chromium.launch_persistent_context(
                 user_data_dir=profile_dir(),
                 channel=channel(),
-                headless=False if xvfb_display else headless,
+                headless=headless,
                 handle_sigint=False,
                 handle_sigterm=False,
                 args=BROWSER_ARGS,
@@ -124,24 +119,26 @@ class BrowserSession:
 
     @contextmanager
     def session(self, headless: bool | None = None) -> Iterator[BrowserContext]:
-        """进入：拿锁 + 确保浏览器启动；退出：关闭并释放锁。
+        """进入：拿锁 + 确保浏览器启动；退出：**不关**（浏览器常驻到进程结束）。
 
-        persistent 模式用 profile 锁（与登录窗口互斥）；
-        CDP 模式用全局锁（防多进程并发连同一浏览器）。
+        窗口在首次建页时一次性移到屏幕外，之后不再切来切去。
+        persistent 模式用 profile 锁（与登录窗口互斥）；进程结束 flock 自动释放。
         """
         if get_mode() == "cdp" and get_cdp_url():
             lock_path = "/tmp/tutor-cdp.lock"
         else:
             lock_path = profile_dir() + ".lock"
-        self._lock = ProfileLock(lock_path, timeout=60.0)
-        self._lock.acquire()
-        try:
-            if not self._alive():
-                mode = get_headless() if headless is None else headless
-                self._launch(mode)
-            yield self._context
-        finally:
-            self._stop()
+        if self._lock is None:
+            self._lock = ProfileLock(lock_path, timeout=60.0)
+            self._lock.acquire()
+        if not self._alive():
+            mode = get_headless() if headless is None else headless
+            self._launch(mode)
+        yield self._context
+
+    def stop(self) -> None:
+        """显式关闭（进程退出时调用；平时不调，浏览器常驻）。"""
+        self._stop()
 
 
 def _notify(title: str, body: str, urgency: str = "critical") -> None:
@@ -172,70 +169,25 @@ def notify_done(platform: str, ok: bool = True) -> None:
         _notify("❌ Web2MCP 调用失败", f"{platform} 调用失败。", urgency="low")
 
 
-def minimize_window(page) -> None:
-    """把浏览器窗口移出当前视野（提问时无感，不抢焦点）。
+def hide_window(page) -> None:
+    """把窗口**持续性**移出屏幕（一次性，进程存活期间不再恢复）。
 
-    优先移到虚拟桌面 2（完全不占当前桌面）；失败则移到屏幕外坐标；
-    再失败回退最小化。Playwright 的鼠标/键盘是 CDP 合成事件（注入页面，
-    不经过系统输入），窗口不在前台也能注入。
+    用 CDP setWindowBounds 改 **left 坐标**（不是 windowState=minimized）：
+    实测 bring_to_front() 会把 minimized 恢复成 normal，但不会改 left；
+    且 left 移出屏幕时 windowState 仍是 normal（有头真 GPU/UA 不变）。
     """
-    wid = _window_id(page)
-    if wid is not None and _move_to_desktop(wid, 2):
-        return
-    if wid is not None and _move_offscreen(wid):
-        return
-    _minimize_fallback(page)
-
-
-def restore_window(page) -> None:
-    """恢复浏览器窗口到当前桌面（答完/需要人工时）。"""
-    wid = _window_id(page)
-    if wid is not None and _move_to_desktop(wid, 1):
-        return
-    _restore_fallback(page)
-
-
-def _window_id(page) -> str | None:
     try:
         cdp = page.context.new_cdp_session(page)
         win = cdp.send("Browser.getWindowForTarget")
-        return str(win["windowId"])
-    except Exception:  # noqa: BLE001 - 非 CDP/失败
-        return None
-
-
-def _run(cmd: list[str]) -> bool:
-    try:
-        subprocess.run(cmd, check=False, timeout=5,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True
-    except Exception:  # noqa: BLE001 - 工具缺失/超时
-        return False
-
-
-def _move_to_desktop(wid: str, desktop: int) -> bool:
-    """用 xdotool 把窗口挪到指定虚拟桌面（命令名按 xdotool 3.x）。"""
-    return _run(["xdotool", "set_desktop_for_window", wid, str(desktop)])
-
-
-def _move_offscreen(wid: str) -> bool:
-    """把窗口移到屏幕外坐标（x=9999），保留可见性但不占视野。"""
-    return _run(["xdotool", "windowmove", wid, "9999", "0"])
-
-
-def _minimize_fallback(page) -> None:
-    try:
-        cdp = page.context.new_cdp_session(page)
         cdp.send("Browser.setWindowBounds", {
-            "windowId": _window_id(page), "bounds": {"windowState": "minimized"}})
-    except Exception:  # noqa: BLE001
+            "windowId": win["windowId"],
+            "bounds": {"left": 99999, "top": 0},
+        })
+    except Exception:  # noqa: BLE001 - 非 CDP/失败不阻断提问
         pass
 
 
-def _restore_fallback(page) -> None:
-    try:
-        cdp = page.context.new_cdp_session(page)
-        cdp.send("Browser.setWindowBounds", {
-            "windowId": _window_id(page), "bounds": {"windowState": "normal"}})
-    except Exception:  # noqa: BLE001
-        pass
+
+
+
+

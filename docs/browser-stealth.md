@@ -1,64 +1,47 @@
-# 浏览器隐藏方案：实测对比与决策
+# 浏览器窗口隐藏：持续性 offscreen（最终方案）
 
-> 2026-12 实测（同一台机器、同一 Chrome、同一 profile），并查证 2026 年公开资料。
+> 2026-12 实测确定。此前尝试过 minimize / Xvfb / 按次 hide-show，均已废弃。
 
-## 三种模式实测指纹
+## 最终做法
+
+**窗口常开，一次性移到屏幕外，进程存活期间不再恢复。**
 
 ```
-空 profile（未注入 STEALTH），打开秘塔读 WebGL/UA：
+hub 建页时（一次性）：
+  CDP Browser.setWindowBounds → bounds.left = 99999
+  实测被 clamp 到 left≈12617（显示器外），windowState 保持 normal
 
-                    无头(新)          Xvfb 虚拟屏          有头(真桌面)
-UA 含 Headless       ✗ 有             ✓ 无                 ✓ 无
-WebGL renderer       SwiftShader      SwiftShader          AMD Radeon 真 GPU
-plugins              5                5                    5
-fonts                64               42                   42
-timezone             Asia/Shanghai    Asia/Shanghai        Asia/Shanghai
-打断用户             否               否                   是（窗口跳前台）
-验证码人工处理        否               否                   是
+之后每次提问：
+  不做任何窗口操作（不 hide / 不 show / 不 bring_to_front 之外）
 ```
 
-## 结论
+## 为什么是这个方案（实测证据）
 
-1. **新无头 Chrome**（Chrome 112+ 重建，128+ 默认，132+ 移除旧实现）：
-   老特征（UA 的 HeadlessChrome、plugins 空、window.chrome 缺失）大部分已消失。
-   但本机实测 UA 仍含 Headless（说明跑的是带 Headless token 的二进制），
-   且 WebGL 是 SwiftShader 软件渲染。
+| 方案 | 结果 |
+|---|---|
+| `windowState=minimized` | ✗ `_human_click` 的 `bring_to_front()` 会把窗口恢复成 normal（实测破功） |
+| xdotool 改窗口 | ✗ CDP windowId ≠ X11 window id，命令无效；且 xdotool 3.x 命令名是 `set_desktop_for_window` |
+| Xvfb 虚拟屏 | ✗ 虚拟屏无真 GPU，WebGL 仍是 SwiftShader；还得多起一个进程 |
+| 按次 hide/show | ✗ 切来切去，用户能感到窗口闪动（已废弃） |
+| **改 left 坐标（当前）** | ✓ 一次性移出，`bring_to_front` 不会拉回，windowState=normal（有头真 GPU/UA） |
 
-2. **Xvfb 虚拟屏**：浏览器是**有头**的（正常 UA），窗口跑在独立虚拟显示 `:99`，
-   真实桌面看不到 → 不打断用户。但虚拟屏**没有真 GPU**，WebGL 仍是 SwiftShader。
-   资料印证：「虚拟显示不会凭空变出 GPU，renderer 字符串仍需与声称的平台一致」。
+实测（真秘塔，headless=False）：
+```
+建页后    left=12617  state=normal  GPU=AMD Radeon  UA=正常
+第1轮后   left=12617  （没动）
+第2轮后   left=12617  （没动）
+```
 
-3. **有头 + 真桌面**：指纹最真（AMD 真 GPU + 正常 UA），但提问时窗口跳前台会打断用户。
+## 附带修正
 
-## 决策：Xvfb（用户定）
+- `BrowserSession.session()` 不再每次退出 `_stop()`（此前同步路径每次提问关一次浏览器，
+  正是「开关开关」的根源）。浏览器常驻到进程结束，提供 `stop()` 供显式关闭。
+- `restore_window` 已删（hub 的 `open_session` 不再恢复窗口）。
+- `minimize_window` 改名为 `hide_window`（语义：一次性隐藏，不恢复）。
+- async 路径的 `_window_offscreen` 已移到 hub 建页处统一处理。
 
-用户判断「虚拟屏更合理」——不打断用户优先。实现：
-- `tutor/xvfb.py`：进程内单例管理 Xvfb `:99`，配置在 `data/xvfb.json`
-- `BrowserHub._launch` / `BrowserSession._launch`：
-  启用 Xvfb 时设 `DISPLAY=:99` 且 `headless=False`（有头）
-- 设置页 / `POST /api/settings` 加 `xvfb` 开关
-- 清掉此前无效的窗口隐藏尝试（见下）
+## 注意
 
-## 此前的无效尝试（已删）
-
-1. `minimize_window` 在 async page 上调用同步 `new_cdp_session` → 拿到未 await 的
-   coroutine → 静默失效（RuntimeWarning）。
-2. CDP `setWindowBounds minimized` 会被 `_human_click` 的 `bring_to_front()` 恢复
-   （实测破功：minimized → normal）。
-3. xdotool 用 CDP windowId → 两者是不同 ID 体系，命令无效；
-   且本机 xdotool 3.x 命令名是 `set_desktop_for_window`，不是 `set_window --desktop`。
-
-这些代码已从 `async_ask.py` 删除。同步路径 `browser.py` 的 `_move_to_desktop`
-命令名已修正为 `set_desktop_for_window`（但 Xvfb 模式下不再依赖它）。
-
-## 反指纹脚本（保留，两者都注入）
-
-STEALTH 脚本仍注入：`webdriver=undefined`、`window.chrome`、5 个 plugins、
-`languages=['zh-CN','zh']`。Xvfb 有头模式下 UA 本来就正常，无需伪装 UA。
-
-## 风险提示
-
-- Xvfb 下 WebGL 是 SwiftShader。检测站若严格检查 `UNMASKED_RENDERER_WEBGL`
-  与声称硬件是否一致，仍可能识别。这是虚拟屏的固有代价，不是 bug。
-- 若需要「指纹最真」，改用有头 + 真桌面（关 Xvfb），代价是窗口会跳前台。
-- 验证码场景：Xvfb 下看不到验证码，需要人工时关 Xvfb 用有头模式。
+- 窗口常驻在外，验证码场景**用户看不到**——需要人工处理时要手动把窗口移回来
+  （或在系统里关掉再开）。这是「持续性无感」的代价。
+- CDP 合成输入不依赖窗口可见（已由 `_human_click` 的 12.6s→0.53s 实测验证）。

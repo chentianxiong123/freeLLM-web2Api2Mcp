@@ -17,7 +17,6 @@ export interface Settings {
   cdp: string
   min_interval: number
   max_interval: number
-  xvfb?: boolean
 }
 
 export interface BrowserInfo {

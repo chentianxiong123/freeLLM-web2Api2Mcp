@@ -165,7 +165,6 @@ class SettingsReq(BaseModel):
     cdp: str = ""
     min_interval: float | None = None
     max_interval: float | None = None
-    xvfb: bool | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -499,14 +498,12 @@ def api_set_browser(req: BrowserReq) -> dict:
 @app.get("/api/settings")
 def api_settings() -> dict:
     lo, hi = get_interval()
-    from tutor import xvfb
     return {
         "mode": get_mode(),
         "browser": get_browser(),
         "cdp": get_cdp_url(),
         "min_interval": lo,
         "max_interval": hi,
-        "xvfb": xvfb.config().get("enabled", False),
     }
 
 
@@ -518,9 +515,6 @@ def api_set_settings(req: SettingsReq) -> dict:
         set_cdp_url(req.cdp)
     if req.min_interval is not None and req.max_interval is not None:
         set_interval(req.min_interval, req.max_interval)
-    if req.xvfb is not None:
-        from tutor import xvfb
-        xvfb.set_enabled(req.xvfb)
     return api_settings()
 
 

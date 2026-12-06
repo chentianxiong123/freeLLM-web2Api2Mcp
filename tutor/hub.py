@@ -11,12 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
-from tutor.browser import BROWSER_ARGS, STEALTH, channel, restore_window
+from tutor.browser import BROWSER_ARGS, STEALTH, channel
 from tutor.config import (
     DATA_DIR,
     get_cdp_url,
@@ -112,14 +111,10 @@ class BrowserHub:
         else:
             self._cdp = False
             # Xvfb 模式：浏览器跑在虚拟屏上（有头，真窗口，不打断用户）
-            from tutor import xvfb
-            xvfb_display = xvfb.ensure()
-            if xvfb_display:
-                os.environ["DISPLAY"] = xvfb_display
             self._context = await self._pw.chromium.launch_persistent_context(
                 user_data_dir=profile_dir(),
                 channel=channel(),
-                headless=False if xvfb_display else get_headless(),
+                headless=get_headless(),
                 handle_sigint=False,
                 handle_sigterm=False,
                 args=BROWSER_ARGS,
@@ -154,6 +149,19 @@ class BrowserHub:
             await self.start()
         page = await self._context.new_page()
         self._pages[key] = page
+        # 窗口持续性移出屏幕（一次性，不切来切去）：
+        # CDP left 坐标不依赖 windowState=minimized，bring_to_front 不会拉回；
+        # 有头真 GPU/UA 保持不变（指纹最真）。
+        try:
+            cdp = await self._context.new_cdp_session(page)
+            win = await cdp.send("Browser.getWindowForTarget")
+            await cdp.send("Browser.setWindowBounds", {
+                "windowId": win["windowId"],
+                "bounds": {"left": 99999, "top": 0},
+            })
+            await cdp.detach()
+        except Exception:  # noqa: BLE001 - 隐藏失败不阻断
+            pass
         try:
             await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
         except Exception:  # noqa: BLE001 - 导航失败不阻断（登录页/网络异常）
@@ -179,10 +187,6 @@ class BrowserHub:
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=45000)
             except Exception:  # noqa: BLE001 - 导航失败仍保留 tab（登录墙/网络异常）
-                pass
-            try:
-                await asyncio.to_thread(restore_window, page)
-            except Exception:  # noqa: BLE001 - 窗口调度失败不影响打开
                 pass
             return {"url": page.url, "opened": True}
 
