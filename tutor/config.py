@@ -215,6 +215,7 @@ DEFAULT_SETTINGS = {
     "connect_cdp": "",      # CDP 地址，mode=cdp 时用，如 http://127.0.0.1:9222
     "min_interval": 5.0,     # 提问最小间隔（秒，风控：串行+随机延迟）
     "max_interval": 15.0,    # 提问最大间隔（秒，随机上限）
+    "timeout": 180.0,        # 等回答超时（秒）；正常 10~15s，留足上游波动余量
 }
 ALLOWED_BROWSERS = ("chrome", "msedge", "chromium")
 ALLOWED_MODES = ("persistent", "cdp")
@@ -292,6 +293,19 @@ def set_interval(min_sec: float, max_sec: float) -> None:
     s = _settings()
     s["min_interval"] = float(min_sec)
     s["max_interval"] = float(max_sec)
+    _save_settings(s)
+
+
+def get_timeout() -> float:
+    """等回答超时（秒）。"""
+    return float(_settings().get("timeout", 180.0))
+
+
+def set_timeout(sec: float) -> None:
+    if sec < 10:
+        raise ValueError("超时不能小于 10 秒")
+    s = _settings()
+    s["timeout"] = float(sec)
     _save_settings(s)
 
 

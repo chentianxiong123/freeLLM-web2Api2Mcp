@@ -17,6 +17,8 @@ export interface Settings {
   cdp: string
   min_interval: number
   max_interval: number
+  timeout?: number
+  headless?: boolean
 }
 
 export interface BrowserInfo {

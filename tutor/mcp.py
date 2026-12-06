@@ -17,7 +17,7 @@ import json
 from mcp.server.mcpserver import Context, MCPServer
 
 from tutor.async_ask import ask_llm_async
-from tutor.config import load_providers
+from tutor.config import get_timeout, load_providers
 
 # 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
 _SERVER_DESCRIPTION = (
@@ -184,7 +184,8 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
         remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
         return (f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
 
-    r = await ask_llm_async(platform, prompt, consumer=token, model=model)
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model,
+                            timeout=get_timeout())
     return r["answer"]
 
 
@@ -212,7 +213,8 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
         remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
         return json.dumps({"error": f"上游冷却中，剩约{int(remain)}秒"}, ensure_ascii=False)
 
-    r = await ask_llm_async(platform, prompt, consumer=token, model=model)
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model,
+                            timeout=get_timeout())
     return json.dumps({
         "answer": r["answer"],
         "thinking": r.get("thinking", ""),

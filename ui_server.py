@@ -38,12 +38,16 @@ from tutor.config import (
     get_cdp_url,
     get_interval,
     get_mode,
+    get_headless,
+    get_timeout,
     platform_models,
     rename_platform_model,
     save_platform_models,
     set_browser,
     set_cdp_url,
+    set_headless,
     set_interval,
+    set_timeout,
     set_mode,
     load_providers,
 )
@@ -165,6 +169,8 @@ class SettingsReq(BaseModel):
     cdp: str = ""
     min_interval: float | None = None
     max_interval: float | None = None
+    timeout: float | None = None
+    headless: bool | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -504,6 +510,8 @@ def api_settings() -> dict:
         "cdp": get_cdp_url(),
         "min_interval": lo,
         "max_interval": hi,
+        "timeout": get_timeout(),
+        "headless": get_headless(),
     }
 
 
@@ -515,6 +523,10 @@ def api_set_settings(req: SettingsReq) -> dict:
         set_cdp_url(req.cdp)
     if req.min_interval is not None and req.max_interval is not None:
         set_interval(req.min_interval, req.max_interval)
+    if req.timeout is not None:
+        set_timeout(req.timeout)
+    if req.headless is not None:
+        set_headless(req.headless)
     return api_settings()
 
 

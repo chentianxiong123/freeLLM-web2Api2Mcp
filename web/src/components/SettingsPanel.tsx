@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import LoginStateDialog from '@/components/LoginStateDialog'
 
 export default function SettingsPanel({ refresh }: { refresh: () => void }) {
-  const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number } | null>(null)
+  const [s, setS] = useState<{ mode: string; cdp: string; min_interval: number; max_interval: number; timeout?: number; headless?: boolean } | null>(null)
   const [browser, setBrowser] = useState<string>('')
   const [browsers, setBrowsers] = useState<string[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -81,13 +81,37 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
                 variant="outline"
                 className="gap-1.5"
                 onClick={async () => {
-                  await api.setSettings({ mode: s.mode, cdp: s.cdp })
+                  await api.setSettings({ mode: s.mode, cdp: s.cdp, timeout: s.timeout, headless: s.headless })
                   refresh()
                 }}
               >
                 <Save className="h-4 w-4" /> 保存模式
               </Button>
             </div>
+          )}
+          {s && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="flex items-center gap-2 text-sm">
+                等回答超时（秒）
+                <Input
+                  type="number"
+                  className="h-8 w-28"
+                  min={10}
+                  value={s.timeout ?? 180}
+                  onChange={(e) => setS({ ...s, timeout: Number(e.target.value) })}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={!!s.headless}
+                  onChange={(e) => setS({ ...s, headless: e.target.checked })} />
+                无头模式（改后需重启服务生效）
+              </label>
+            </div>
+          )}
+          {s && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              超时默认 180s：正常回答 9~15s，留足上游波动余量；太小会偶发超时，太大会让卡住的请求占锁更久。
+            </p>
           )}
         </CardContent>
       </Card>
