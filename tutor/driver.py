@@ -88,17 +88,20 @@ class WebDriver:
         """开启新会话：优先点「新对话」，失败用快捷键。"""
         if not self.p.open_new_chat:
             return
+        wait_ms = 0 if self.p.fast_mode else 2000
         try:
             btn = self.page.get_by_text(self.p.new_chat_button_text, exact=True).first
             if btn.count() > 0:
                 btn.click()
-                self.page.wait_for_timeout(2000)
+                if wait_ms:
+                    self.page.wait_for_timeout(wait_ms)
                 return
         except Exception:  # noqa: BLE001
             pass
         try:
             self.page.keyboard.press(self.p.new_chat_shortcut)
-            self.page.wait_for_timeout(2000)
+            if wait_ms:
+                self.page.wait_for_timeout(wait_ms)
         except Exception:  # noqa: BLE001
             pass
 
@@ -147,6 +150,14 @@ class WebDriver:
             box.wait_for(state="enabled", timeout=10000)
         except Exception:  # noqa: BLE001 - 不可见也尝试点击（回退）
             pass
+        if self.p.fast_mode:
+            box.click()
+            box.fill(text)
+            if self.p.send_selector:
+                self.page.locator(self.p.send_selector).first.click()
+            else:
+                self.page.keyboard.press("Enter")
+            return
         self._human_click(box)
         if len(text) <= TYPING_MAX_LEN:
             box.press_sequentially(text, delay=random.randint(*TYPING_DELAY))

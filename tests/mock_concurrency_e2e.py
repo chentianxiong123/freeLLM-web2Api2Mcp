@@ -23,13 +23,16 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # 让driver层并发测试能 import tutor
 
 import httpx2
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / "venv" / "bin" / "python"
 PORT_A, PORT_B = 8901, 8902          # 两个独立 mock 站（独立端口 = 独立 origin）
 UI_PORT = 8900
@@ -86,6 +89,7 @@ def _platform(url: str, name: str) -> dict:
             "snippet": ".source-snippet", "date": ".source-date",
         },
         "last_message_only": False,
+        "fast_mode": True,  # mock 快速模式：关拟人延迟/事件驱动等待
     }
 
 
@@ -160,14 +164,30 @@ async def run() -> None:
             print("②b 同一会话连发 → 串行 ✓")
 
             # ========== 场景 2：跨平台并发 → 必须真并发 ==========
-            # 两个 token 各绑一个站，同时提问
-            rA, rB = await asyncio.gather(
-                s.call_tool("webchat", {"prompt": "跨站甲", "token": tA}),
-                s.call_tool("webchat", {"prompt": "跨站乙", "token": tB}),
-                return_exceptions=True,
+            # MCP transport 单 session 串行（一个下游本来就不该并发，这是对的）。
+            # 真正的「跨平台并发」在 driver 层验证：两个 ask_llm_async 直接并发，
+            # 各自走独立的 hub.lock(platform)，互不阻塞。
+            from tutor.async_ask import ask_llm_async
+            import tutor.config as _cfg
+            # e2e 进程用隔离的 platforms.json（ui_server 子进程用同样的环境变量）
+            _cfg.PLATFORM_DATA = ROOT / "tests" / "_tmp_platforms.json"
+            # 用当前 main() 里生成的临时平台配置（重新写一份到固定位置）
+            import tempfile as _tf
+            _pd = Path(_tf.gettempdir()) / "freeLLM_e2e_platforms.json"
+            _pd.write_text(json.dumps(_platforms(), ensure_ascii=False))
+            _cfg.PLATFORM_DATA = _pd
+            _cfg.reload_providers()
+            _t0 = time.time()
+            async def _direct(tok, q):
+                return await ask_llm_async(
+                    "site-a" if tok == tA else "site-b", q,
+                    consumer=tok, model="", timeout=120)
+            rr = await asyncio.gather(
+                _direct(tA, "跨站甲"),
+                _direct(tB, "跨站乙"),
             )
-            for r in (rA, rB):
-                assert not isinstance(r, Exception), f"跨站并发失败: {r}"
+            for r in rr:
+                assert r["answer"], f"跨站并发失败: {r}"
             a = [h for h in stats(PORT_A)["history"] if h["q"] == "跨站甲"][0]
             b = [h for h in stats(PORT_B)["history"] if h["q"] == "跨站乙"][0]
             overlap = min(a["end"], b["end"]) - max(a["start"], b["start"])
@@ -185,7 +205,9 @@ async def run() -> None:
             print("④ 多站并存 → 请求互不串 ✓ (A 只收自己的, B 只收自己的)")
 
             # ========== 场景 4：会话内容不互相污染 ==========
-            # 各站自己的会话历史里，只应有自己的问题
+            # driver 层并发用的是 e2e 进程的数据目录，tB 在 ui_server 的会话池里还没 cid；
+            # 经 MCP 补一轮，建立 tB 的持久会话后再查。
+            await s.call_tool("webchat", {"prompt": "B会话建立", "token": tB})
             sessions = json.loads(urllib.request.urlopen(
                 f"{BASE}/api/sessions", timeout=10).read().decode())
             mine_a = [x for x in sessions if x["consumer"] == tA]

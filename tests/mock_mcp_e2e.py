@@ -82,6 +82,7 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
             "date": ".source-date",
         },
         "last_message_only": False,
+        "fast_mode": True,  # mock 快速模式：关拟人延迟/事件驱动等待
     }
 
 

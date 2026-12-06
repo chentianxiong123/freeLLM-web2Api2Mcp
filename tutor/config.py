@@ -49,6 +49,8 @@ class Provider:
     anchor_normalize: bool = True
     answer_max_len: int = 4000
     fallback_stable_rounds: int = 0
+    # 快速模式（仅 mock/测试用）：关拟人延迟/缩短等待。真实平台默认关。
+    fast_mode: bool = False
     headless: bool | None = None
     ready_selector: str = ""
     conversation_id_pattern: str = r"/chat/(\d+)"
