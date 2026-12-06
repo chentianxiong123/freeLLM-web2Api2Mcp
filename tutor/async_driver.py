@@ -33,7 +33,7 @@ _OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt,
                            captchaCss, captchaTexts]) => {
   window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt,
                        captchaCss, captchaTexts};
-  window.__wait_state = {last: '', stable: 0, sawGen: false, done: false};
+  window.__wait_state = {last: '', stable: 0, sawGen: false, done: false, sig: ''};
 }"""
 
 _OBSERVER_TICK_JS = r"""() => {
@@ -378,8 +378,21 @@ class AsyncWebDriver:
         if n == 0 and self.p.sources_trigger_selector:
             trig = self.page.locator(self.p.sources_trigger_selector).last
             if await trig.count():
-                await trig.click()
-                await self.page.wait_for_timeout(300)
+                try:
+                    await trig.click()  # Playwright 默认 auto-wait（元素可交互才点）
+                except Exception as exc:  # noqa: BLE001 - 转成明确错误，不抛原始 timeout
+                    raise SelectorError(
+                        f"来源展开触发器点不动: {self.p.sources_trigger_selector!r}"
+                        f"（平台 {self.p.key}）") from exc
+                # 事件驱动等来源条目出现（不固定 sleep）
+                try:
+                    await self.page.wait_for_function(
+                        "sel => document.querySelectorAll(sel).length > 0",
+                        arg=self.p.sources_item_selector, timeout=5000, polling=100)
+                except Exception as exc:  # noqa: BLE001
+                    raise SelectorError(
+                        f"点开来源后条目仍没出现: {self.p.sources_item_selector!r}"
+                        f"（平台 {self.p.key}）") from exc
                 items = self.page.locator(self.p.sources_item_selector)
                 n = await items.count()
         if n == 0:

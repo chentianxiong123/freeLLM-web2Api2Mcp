@@ -203,7 +203,7 @@
   "thinking_toggle_selector": "[class*=\"thinking-container\" i] button:has-text(\"思考了\")",
   "thinking_body_selector": "",
   "sources_item_selector": ".search-origin-box",
-  "sources_trigger_selector": "text=来源",
+  "sources_trigger_selector": "text=\"来源\"",
   "source_fields": {
    "title": "[class*=\"contentContainer\" i]"
   }
