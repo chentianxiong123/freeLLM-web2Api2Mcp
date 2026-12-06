@@ -32,6 +32,10 @@ class SelectorError(RuntimeError):
     配了却失败 = 配置过期/平台改版，必须暴露，不能藏。
     """
 
+
+class LoginExpiredError(RuntimeError):
+    """上游登录态失效（页面出现登录入口/头像消失）——明确报错，不静默超时。"""
+
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
@@ -502,21 +506,20 @@ class AsyncWebDriver:
 
 
     async def check_logged_in(self) -> bool:
-        """用平台配置判断登录态（配合 login_signals 的前置实现）。
+        """用平台配置判断登录态。
 
-        只看可见性：常驻隐藏元素不算（同 generating/captcha 的原则）。
+        只看可见性：常驻隐藏元素不算。两个都没配 → 无法判断，抛 SelectorError。
+        明确检查，不吞异常（吞了就会把「掉登录」藏成后面的超时）。
         """
-        try:
-            if self.p.logged_in_selector:
-                loc = self.page.locator(self.p.logged_in_selector).first
-                if await loc.count() == 0:
-                    return False
-                return await loc.is_visible()
-            if self.p.logged_out_selector:
-                loc = self.page.locator(self.p.logged_out_selector).first
-                if await loc.count() == 0:
-                    return True
-                return not await loc.is_visible()
-        except Exception:  # noqa: BLE001
-            return False
-        return False
+        if self.p.logged_in_selector:
+            loc = self.page.locator(self.p.logged_in_selector).first
+            if await loc.count() == 0:
+                return False
+            return await loc.is_visible()
+        if self.p.logged_out_selector:
+            loc = self.page.locator(self.p.logged_out_selector).first
+            if await loc.count() == 0:
+                return True
+            return not await loc.is_visible()
+        raise SelectorError(
+            f"平台 {self.p.key} 没配任何登录态选择器，无法判断是否掉登录")

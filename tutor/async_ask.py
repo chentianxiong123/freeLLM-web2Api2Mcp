@@ -14,6 +14,7 @@ import time
 
 from tutor import sessions, sysapi
 from tutor import tasks
+from tutor.async_driver import LoginExpiredError
 from tutor.drivers import get_driver
 from tutor.config import get_headless, get_interval, get_provider
 from tutor.hub import BrowserHub
@@ -90,6 +91,12 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             else:
                 await _open_ready_async(page, provider)
                 await drv.new_chat()
+
+            # 提问前检查登录态：掉登录就明确报错，不静默等到超时
+            if not await drv.check_logged_in():
+                raise LoginExpiredError(
+                    f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），"
+                    f"请在管理台重新登录后再试")
 
             await drv.set_model(model)
             # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
