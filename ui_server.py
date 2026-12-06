@@ -40,6 +40,14 @@ from tutor.config import (
     get_mode,
     get_headless,
     get_timeout,
+    get_host,
+    get_port,
+    get_notify,
+    get_max_log,
+    get_theme,
+    get_language,
+    _settings,
+    _save_settings,
     platform_models,
     rename_platform_model,
     save_platform_models,
@@ -49,6 +57,10 @@ from tutor.config import (
     set_interval,
     set_timeout,
     set_mode,
+    set_notify,
+    set_max_log,
+    set_theme,
+    set_language,
     load_providers,
 )
 
@@ -170,6 +182,12 @@ class SettingsReq(BaseModel):
     min_interval: float | None = None
     max_interval: float | None = None
     timeout: float | None = None
+    host: str = ""
+    port: int | None = None
+    notify: bool | None = None
+    max_log: int | None = None
+    theme: str = ""
+    language: str = ""
     headless: bool | None = None
 
 
@@ -512,6 +530,12 @@ def api_settings() -> dict:
         "max_interval": hi,
         "timeout": get_timeout(),
         "headless": get_headless(),
+        "host": get_host(),
+        "port": get_port(),
+        "notify": get_notify(),
+        "max_log": get_max_log(),
+        "theme": get_theme(),
+        "language": get_language(),
     }
 
 
@@ -527,6 +551,18 @@ def api_set_settings(req: SettingsReq) -> dict:
         set_timeout(req.timeout)
     if req.headless is not None:
         set_headless(req.headless)
+    if req.host:
+        s = _settings(); s["host"] = req.host; _save_settings(s)
+    if req.port is not None:
+        s = _settings(); s["port"] = int(req.port); _save_settings(s)
+    if req.notify is not None:
+        set_notify(req.notify)
+    if req.max_log is not None:
+        set_max_log(req.max_log)
+    if req.theme:
+        set_theme(req.theme)
+    if req.language:
+        set_language(req.language)
     return api_settings()
 
 
@@ -754,11 +790,15 @@ def spa_fallback(full_path: str) -> HTMLResponse:
 def main() -> None:
     import uvicorn
 
+    from tutor.config import get_host, get_port
     parser = argparse.ArgumentParser(description="Web2MCP 控制台")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8789)
+    parser.add_argument("--host", default=None, help="监听地址（默认读 settings.host）")
+    parser.add_argument("--port", type=int, default=None, help="监听端口（默认读 settings.port）")
     args = parser.parse_args()
-    uvicorn.run(app, host=args.host, port=args.port)
+    host = args.host or get_host()
+    port = args.port or get_port()
+    print(f"[Web2MCP] 监听 http://{host}:{port}  (mcp: /mcp/)", flush=True)
+    uvicorn.run(app, host=host, port=port)
 
 
 if __name__ == "__main__":

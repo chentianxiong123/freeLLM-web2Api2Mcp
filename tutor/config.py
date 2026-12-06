@@ -209,16 +209,28 @@ def get_provider(key: str) -> Provider:
 
 SETTINGS_FILE: Path = DATA_DIR / "settings.json"
 DEFAULT_SETTINGS = {
+    # 服务监听（控制面板改后需重启服务生效；命令行参数优先）
+    "host": "127.0.0.1",    # 127.0.0.1=仅本地 / 0.0.0.0=全网可访问
+    "port": 8789,
+    # 浏览器
     "browser": "chrome",
     "headless": False,
     "mode": "persistent",  # persistent=自带profile / cdp=连真浏览器
     "connect_cdp": "",      # CDP 地址，mode=cdp 时用，如 http://127.0.0.1:9222
+    # 行为
     "min_interval": 5.0,     # 提问最小间隔（秒，风控：串行+随机延迟）
     "max_interval": 15.0,    # 提问最大间隔（秒，随机上限）
     "timeout": 180.0,        # 等回答超时（秒）；正常 10~15s，留足上游波动余量
+    "notify": True,          # 系统通知（验证码/失败）
+    "max_log": 10000,        # 任务日志保留条数
+    # 界面（前端即时生效）
+    "theme": "system",      # light / dark / system
+    "language": "zh-CN",    # zh-CN / en
 }
 ALLOWED_BROWSERS = ("chrome", "msedge", "chromium")
 ALLOWED_MODES = ("persistent", "cdp")
+ALLOWED_THEMES = ("light", "dark", "system")
+ALLOWED_LANGUAGES = ("zh-CN", "en")
 
 
 def _settings() -> dict:
@@ -307,6 +319,55 @@ def set_timeout(sec: float) -> None:
     s = _settings()
     s["timeout"] = float(sec)
     _save_settings(s)
+
+
+# ---- 监听 / 通知 / 日志 / 界面 ----
+def get_host() -> str:
+    return str(_settings().get("host", "127.0.0.1"))
+
+
+def get_port() -> int:
+    return int(_settings().get("port", 8789))
+
+
+def get_notify() -> bool:
+    return bool(_settings().get("notify", True))
+
+
+def set_notify(on: bool) -> None:
+    s = _settings(); s["notify"] = bool(on); _save_settings(s)
+
+
+def get_max_log() -> int:
+    return int(_settings().get("max_log", 10000))
+
+
+def set_max_log(n: int) -> None:
+    if n < 100:
+        raise ValueError("日志条数不能小于 100")
+    s = _settings(); s["max_log"] = int(n); _save_settings(s)
+
+
+def get_theme() -> str:
+    v = str(_settings().get("theme", "system"))
+    return v if v in ALLOWED_THEMES else "system"
+
+
+def set_theme(v: str) -> None:
+    if v not in ALLOWED_THEMES:
+        raise ValueError(f"主题必须是 {ALLOWED_THEMES}")
+    s = _settings(); s["theme"] = v; _save_settings(s)
+
+
+def get_language() -> str:
+    v = str(_settings().get("language", "zh-CN"))
+    return v if v in ALLOWED_LANGUAGES else "zh-CN"
+
+
+def set_language(v: str) -> None:
+    if v not in ALLOWED_LANGUAGES:
+        raise ValueError(f"语言必须是 {ALLOWED_LANGUAGES}")
+    s = _settings(); s["language"] = v; _save_settings(s)
 
 
 def profile_dir() -> str:

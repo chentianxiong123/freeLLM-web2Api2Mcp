@@ -148,6 +148,10 @@ def _log_task(tid: str, platform: str, status: str,
             "url": url[:300],      # 失败时的页面 URL（诊断用）
         })
         del _LOG[_LOG_MAX:]
+        # 上限来自设置（热生效，不用重启）
+        from tutor.config import get_max_log
+        if len(_LOG) > get_max_log():
+            del _LOG[get_max_log():]
 
 
 # ---- token 估算系数（老分支口径，不改）----

@@ -35,13 +35,18 @@ def handle_captcha(platform: str) -> None:
     """验证码处理（系统层统一：弹系统通知叫人处理）。
 
     平台差异：通知文案可在 browser.notify_captcha 里按平台定制。
+    notify=false 时静默。
     """
-    notify_captcha(platform)
+    from tutor.config import get_notify
+    if get_notify():
+        notify_captcha(platform)
 
 
 def notify(platform: str, ok: bool = True) -> None:
-    """系统通知（统一 notify-send；成功/失败）。"""
-    notify_done(platform, ok)
+    """系统通知（统一 notify-send；notify=false 时静默）。"""
+    from tutor.config import get_notify
+    if get_notify():
+        notify_done(platform, ok)
 
 
 __all__ = ["check_login", "handle_captcha", "notify"]

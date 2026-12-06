@@ -19,6 +19,12 @@ export interface Settings {
   max_interval: number
   timeout?: number
   headless?: boolean
+  host?: string
+  port?: number
+  notify?: boolean
+  max_log?: number
+  theme?: 'light' | 'dark' | 'system'
+  language?: 'zh-CN' | 'en'
 }
 
 export interface BrowserInfo {
