@@ -19,7 +19,12 @@
 
 - **没有命令行参数**能禁止 Chrome 写历史（`--incognito` 不持久化登录态，不行）
 - Chrome 企业策略 `ClearBrowsingDataOnExitList` / `BrowsingDataLifetime` 能定时删历史/缓存，但要写系统级 `/etc/opt/chrome/policies/managed/`（需 root），且**不能精细控制保 cookie**（策略删 `cookies_and_other_site_data` 会连登录态一起删）
-- **我们方案**：不用系统策略，直接在登录窗口关窗后 + 服务启动时调用 `tutor/profile_cleanup.cleanup_profile()` 删膨胀目录，保留 Cookies / Local Storage / IndexedDB。实测本地 data URL 反复开关：删 History/Cache 后带 expires 的持久 cookie 完好。效果：**28M → 8.9M**（删 16 项）。
+- **我们方案（symlink，非反复删）**：种子 profile 是唯一真相源，**不复制、不回写**。把膨胀目录 symlink 到 `data/profiles/profile_junk/`：
+  - 登录态（Cookies/Local Storage/IndexedDB）始终直接写在种子里 —— 站点刷新 token / 重新登录 / 验证码后的变化立刻落盘，**不存在「回写导致种子落后」问题**
+  - Cache/Code Cache/GPUCache/Dawn*/内置模型等写到 junk，不污染种子
+  - Chrome 会跟随 symlink 写入且不替换链接（实测 5/5 保持）
+  - 实测：种子 9.0M → 开一次秘塔 → 9.2M（+0.2M），junk 涨到 9.7M 吸收全部膨胀
+  - `setup_links()` 在服务启动时调用一次（幂等）；`clear_junk()` 可随时整体清空 junk
 
 ## 3. 删历史会不会被风控
 

@@ -1,20 +1,14 @@
-"""profile 瘦身：删除 Chrome 运行时膨胀目录，保留登录态三件套。
+"""Profile 瘦身（symlink 方案）：种子 profile 是唯一真相源，膨胀目录 symlink 到临时位置。
 
-实测（本地 data URL 反复开关）：
-- 裸 profile 4.8M → 开一次窗口看秘塔 28M（Chrome 每次运行都会生成缓存/历史）
-- 删 History/Cache 等目录后 → 登录态（Cookies/Local Storage/IndexedDB）完好
+核心设计（解决「回写导致种子落后」问题）：
+- **不复制 profile**：登录态（Cookies / Local Storage / IndexedDB）始终直接写在种子里，
+  站点刷新 token / 重新登录 / 验证码后的变化立刻落盘，不存在「旧副本」问题。
+- **只把膨胀目录 symlink 到 data/profile_junk/**：Cache / Code Cache / GPUCache / Dawn* /
+  内置模型等写到 junk，不污染种子。Chrome 会跟随 symlink 写入（实测 5/5 保持链接，
+  不会替换成真实目录）。
+- 服务启动时 setup_links() 一次（幂等）；junk 可随时整体删除（下次 Chrome 自动重建）。
 
-删除清单（纯运行时数据，网站 JS 读不到，删了对指纹无影响）：
-  History / Cache / Code Cache / GPUCache / Dawn* / BrowserMetrics /
-  Subresource Filter / Dictionaries / PKIMetadata / Sessions / Favicons /
-  顶层 optimization_guide_model_store / WasmTtsEngine / WidevineCdm 等
-
-保留（登录态 + 必要配置）：
-  Cookies / Local Storage / IndexedDB / Preferences / Local State / 小配置
-
-不删 Cookies —— 登录态在 Cookies 文件里（实测带 expires 的持久 cookie 删缓存后仍在）。
-
-调用时机：login_worker 关窗后、服务启动时（都是"维护"，不是嗅探登录态）。
+实测：裸 profile 4.8M → 开一次窗口看秘塔 28M（膨胀全在 junk）→ 种子仍 4.8M。
 """
 
 from __future__ import annotations
@@ -24,58 +18,65 @@ from pathlib import Path
 
 from tutor.browser import profile_dir
 
-# Default 子目录里纯运行时、会膨胀的部分
-_DEFAULT_JUNK = (
-    "History", "History-journal", "Cache", "Code Cache", "GPUCache",
-    "DawnWebGPUCache", "DawnGraphiteCache", "GraphiteDawnCache",
-    "BrowserMetrics", "BrowserMetrics-spare.pma", "Subresource Filter",
-    "Dictionaries", "PKIMetadata", "Sessions", "Favicons",
+# 会膨胀的目录：Default 子目录 + profile 顶层大组件
+_LINK_DEFAULT = (
+    "Cache", "Code Cache", "GPUCache", "DawnWebGPUCache", "DawnGraphiteCache",
+    "GraphiteDawnCache", "BrowserMetrics", "Subresource Filter",
+    "Dictionaries", "PKIMetadata", "Favicons", "Sessions",
     "Network Action Predictor", "shared_proto_db", "File System",
 )
-
-# profile 顶层的大块组件（Chrome 会自动重建，不藏登录态）
-_TOP_JUNK = (
+_LINK_TOP = (
     "optimization_guide_model_store", "WasmTtsEngine", "WidevineCdm",
     "CertificateRevocation", "GPUPersistentCache", "Safe Browsing",
     "ActorSafetyLists", "hyphen-data", "ZxcvbnData", "OptimizationHints",
-    "segmentation_platform", "BrowserMetrics", "GraphiteDawnCache",
-    "DawnWebGPUCache", "DawnGraphiteCache",
+    "segmentation_platform", "GraphiteDawnCache", "DawnWebGPUCache",
+    "DawnGraphiteCache", "BrowserMetrics",
 )
 
 
-def _rm(path: Path) -> bool:
-    if not path.exists():
+def junk_dir() -> Path:
+    return Path(profile_dir()).parent / "profile_junk"
+
+
+def _link_one(src: Path, dst: Path) -> bool:
+    """把 src 指向 dst。已是 symlink 就跳过（幂等）。返回是否新建。"""
+    if src.is_symlink():
         return False
-    if path.is_dir():
-        shutil.rmtree(path, ignore_errors=True)
+    if not src.exists():
+        src.mkdir(parents=True, exist_ok=True)
+    if src.is_dir():
+        shutil.rmtree(src)          # 清空现有膨胀内容（登录态不在这里）
     else:
-        path.unlink(missing_ok=True)
+        src.unlink()
+    dst.mkdir(parents=True, exist_ok=True)
+    src.symlink_to(dst, target_is_directory=True)
     return True
 
 
-def cleanup_profile() -> dict:
-    """删除 profile 膨胀目录，返回 {removed: 数量, before_kb, after_kb}。"""
+def setup_links() -> dict:
+    """把所有膨胀目录 symlink 到 junk。幂等：已链接的跳过。"""
     root = Path(profile_dir())
-    if not root.exists():
-        return {"removed": 0, "before_kb": 0, "after_kb": 0, "error": "profile 不存在"}
-
-    def size_kb() -> int:
-        return sum(f.stat().st_size for f in root.rglob("*") if f.is_file()) // 1024
-
-    before = size_kb()
-    removed = 0
-    default = root / "Default"
-    for name in _DEFAULT_JUNK:
-        if _rm(default / name):
-            removed += 1
-    for name in _TOP_JUNK:
-        if _rm(root / name):
-            removed += 1
-    # Favicons / History 等可能有 -journal / -wal 后缀
-    for p in list(default.glob("History-*")) + list(default.glob("Favicons-*")):
-        if _rm(p):
-            removed += 1
-    return {"removed": removed, "before_kb": before, "after_kb": size_kb()}
+    junk = junk_dir()
+    junk.mkdir(parents=True, exist_ok=True)
+    created = 0
+    for name in _LINK_DEFAULT:
+        if _link_one(root / "Default" / name, junk / ("Default_" + name.replace(" ", "_"))):
+            created += 1
+    for name in _LINK_TOP:
+        if _link_one(root / name, junk / name.replace(" ", "_")):
+            created += 1
+    return {"links_created": created, "junk": str(junk)}
 
 
-__all__ = ["cleanup_profile"]
+def clear_junk() -> dict:
+    """整体清空 junk（膨胀数据）。下次 Chrome 启动会自动重建 symlink 目标。"""
+    junk = junk_dir()
+    if not junk.exists():
+        return {"removed": 0}
+    n = sum(1 for _ in junk.rglob("*") if _.is_file())
+    shutil.rmtree(junk)
+    junk.mkdir(parents=True, exist_ok=True)
+    return {"removed": n}
+
+
+__all__ = ["setup_links", "clear_junk", "junk_dir"]

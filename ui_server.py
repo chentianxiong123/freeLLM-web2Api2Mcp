@@ -90,10 +90,10 @@ _mcp_app = mcp_server.streamable_http_app(
 async def _lifespan(app: FastAPI):
     # MCP session manager 的 task group 靠 lifespan 初始化（mount 子 app 不会自动跑）
     async with _mcp_app.router.lifespan_context(_mcp_app):
-        # 启动瘦身：删 History/Cache 等膨胀目录，登录态三件套保留（不访问平台，不是嗅探）
-        from tutor.profile_cleanup import cleanup_profile
-        r = cleanup_profile()
-        print(f"[profile 瘦身] {r['before_kb']}KB→{r['after_kb']}KB, 删 {r['removed']} 项", flush=True)
+        # 启动瘦身：膨胀目录 symlink 到 junk（登录态始终直接写种子，无回写/无嗅探）
+        from tutor.profile_cleanup import setup_links
+        r = setup_links()
+        print(f"[profile 瘦身] symlink 新建 {r['links_created']} 项 → {r['junk']}", flush=True)
         yield
 
 
