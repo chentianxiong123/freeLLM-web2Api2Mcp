@@ -26,6 +26,7 @@ export interface Settings {
   theme?: 'light' | 'dark' | 'system'
   language?: 'zh-CN' | 'en'
   password_set?: boolean
+  password?: string
   ip_whitelist?: string
   flags?: { feature_thinking: boolean; feature_sources: boolean; feature_screenshots: boolean }
 }

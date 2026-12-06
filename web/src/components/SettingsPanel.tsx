@@ -58,7 +58,24 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
             <Input type="password" className="w-56" placeholder={t('settings.password')}
               value={pwd} onChange={(e) => setPwd(e.target.value)} />
             <Button variant="outline" onClick={doLogin}>{t('common.confirm')}</Button>
-            {s?.password_set && <span className="text-xs text-emerald-500">✓ {t('settings.password')}</span>}
+            <Button variant="outline" onClick={async () => {
+              if (!pwd) { setPwdMsg('✗'); return }
+              await api.setSettings({ password: pwd })
+              setPasswordLocal(pwd)
+              setPwdMsg('✓')
+              await refresh()
+            }}>{t('settings.password')}</Button>
+            {s?.password_set && <>
+              <span className="text-xs text-emerald-500">✓ {t('settings.password')}</span>
+              <Button variant="destructive" size="sm" onClick={async () => {
+                if (!window.confirm(`${t('settings.passwordOff')}？\n${t('settings.passwordOffHint')}`)) return
+                await api.setSettings({ password: '' })
+                setPasswordLocal('')
+                setPwd('')
+                setPwdMsg('')
+                await refresh()
+              }}>{t('settings.passwordOff')}</Button>
+            </>}
             {pwdMsg && <span className="text-xs text-muted-foreground">{pwdMsg}</span>}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">{t('settings.passwordHint')}</p>
