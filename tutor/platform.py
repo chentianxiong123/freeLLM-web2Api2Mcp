@@ -1,24 +1,31 @@
-"""平台抽象：把 POSIX/Windows 的差异收在一处，调用方完全不感知。
+"""平台抽象：把 Windows / macOS / Linux 的差异收在一处，调用方完全不感知。
 
-差异只有两处：
-1. 文件锁：POSIX 用 fcntl.flock；Windows 用 msvcrt.locking（或退化为进程内锁）
-2. profile 策略：POSIX 用「种子 + 工作副本 + symlink」；Windows 降级为
-   「完全不管 profile」——直接用种子目录当工作目录，不建副本、不建软链、不删。
-   Windows 上 Chrome 自己管 profile，膨胀就膨胀（用户明确要求降级）。
+三平台差异：
 
-对外接口（调用方只用这些，不 import fcntl/msvcrt，不判断 sys.platform）：
-    IS_WINDOWS
+| 差异点 | Linux | macOS | Windows |
+|---|---|---|---|
+| 文件锁 | fcntl.flock | fcntl.flock（Darwin 有） | msvcrt.locking / 进程内锁 |
+| profile | 种子+工作副本+软链 | 种子+工作副本+软链（APFS 支持） | 完全不管，Chrome 自己管 |
+| 桌面通知 | notify-send | osascript | PowerShell NotifyIcon |
+| 临时目录 | /tmp | /var/folders/... | %TEMP% |
+
+调用方只用这里的常量/接口，不判断 sys.platform、不 import fcntl/msvcrt：
+    IS_WINDOWS / IS_MACOS / IS_LINUX / PLATFORM
     ProfileLock(path, timeout)   <- 跨平台锁
-    profile_strategy()           <- "seed+work"（POSIX）/ "direct"（Windows）
+    profile_strategy()           <- "seed+work" / "direct"
 """
 
 from __future__ import annotations
 
 import sys
 
-IS_WINDOWS = sys.platform == "win32"
+PLATFORM = sys.platform  # "linux" / "darwin" / "win32"
+IS_WINDOWS = PLATFORM == "win32"
+IS_MACOS = PLATFORM == "darwin"
+IS_LINUX = PLATFORM.startswith("linux")
 
-# POSIX: 种子 + 工作副本 + 软链回写；Windows: 直接用种子，不管理
+# 种子+工作副本+软链：Linux/macOS（都是 POSIX，symlink 原生）
+# direct：Windows（无 symlink 权限，完全不管 profile）
 PROFILE_STRATEGY = "direct" if IS_WINDOWS else "seed+work"
 
 
@@ -26,4 +33,7 @@ def profile_strategy() -> str:
     return PROFILE_STRATEGY
 
 
-__all__ = ["IS_WINDOWS", "PROFILE_STRATEGY", "profile_strategy"]
+__all__ = [
+    "PLATFORM", "IS_WINDOWS", "IS_MACOS", "IS_LINUX",
+    "PROFILE_STRATEGY", "profile_strategy",
+]

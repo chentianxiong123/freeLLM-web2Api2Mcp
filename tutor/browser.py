@@ -17,7 +17,7 @@ from playwright.sync_api import BrowserContext, sync_playwright
 
 from tutor.config import get_browser, get_cdp_url, get_headless, get_mode
 from tutor.lock import ProfileLock
-from tutor.platform import IS_WINDOWS
+from tutor.platform import IS_MACOS, IS_WINDOWS
 from tutor.profile_seed import lock_path as profile_lock_path
 from tutor.profile_seed import prepare_work
 
@@ -160,7 +160,7 @@ class BrowserSession:
 
 
 def _notify(title: str, body: str, urgency: str = "critical") -> None:
-    """桌面通知：Linux 用 notify-send，Windows 用 PowerShell 弹窗；失败静默忽略。"""
+    """桌面通知：Linux notify-send / macOS osascript / Windows PowerShell；失败静默忽略。"""
     try:
         if IS_WINDOWS:
             # PowerShell 系统托盘通知（不需要额外依赖）
@@ -173,6 +173,10 @@ def _notify(title: str, body: str, urgency: str = "critical") -> None:
             )
             subprocess.run(["powershell", "-NoProfile", "-Command", ps],
                            check=False, timeout=5)
+        elif IS_MACOS:
+            # macOS 原生通知中心（osascript，零依赖）
+            script = f'display notification {body} with title "Web2MCP" subtitle "{title}"'
+            subprocess.run(["osascript", "-e", script], check=False, timeout=5)
         else:
             subprocess.run(
                 ["notify-send", "-u", urgency, title, body],

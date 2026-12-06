@@ -1,0 +1,19 @@
+# Docker 构建排除（避免把登录态/虚拟环境打进镜像）
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+data/
+browsers/
+ref-project/
+logs/
+*.log
+.git/
+.gitignore
+.pytest_cache/
+web/node_modules/
+web/dist/
+experiments/
+tests/
+docs/
+LEGACY.md

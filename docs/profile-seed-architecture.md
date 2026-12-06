@@ -65,17 +65,17 @@ data/profiles/chrome_work/     ← 工作副本（每次启动从种子复制，
 - 前后端回归绿：pytest / build / 主 e2e
 - 服务 api 200，手动「检测」按钮仍能起浏览器测一次登录态
 
-## 6. 跨平台抽象（已实现）
+## 6. 跨平台抽象（已实现：Windows / macOS / Linux）
 
 平台差异收在 `tutor/platform.py`，调用方（`browser.py` / `hub.py` / `login_worker.py` / `ui_server.py`）
 完全不判断平台，只用抽象接口：
 
-| 差异点 | 抽象 | POSIX 实现 | Windows 实现 |
+| 差异点 | 抽象 | Linux 实现 | macOS 实现 | Windows 实现 |
 |---|---|---|---|
-| 文件锁 | `ProfileLock(path, timeout)` | `fcntl.flock`（原行为不变） | `msvcrt.locking`；无 msvcrt 时退化为**同 path 共享的进程内锁**（实测修复了"每实例新建锁不互斥"的 bug） |
+| 文件锁 | `ProfileLock(path, timeout)` | `fcntl.flock` | `fcntl.flock`（Darwin 原生） | `msvcrt.locking`；无 msvcrt 时退化为**同 path 共享的进程内锁**（实测修复了"每实例新建锁不互斥"的 bug） |
 | profile 策略 | `prepare_work()` / `discard_work()` | 种子+工作副本+软链（本文档主体） | **完全不管 profile**：直接用种子目录，不建副本/不建软链/不删；Chrome 自己管，膨胀就膨胀（用户要求降级） |
-| 桌面通知 | `_notify()` | `notify-send` | PowerShell `NotifyIcon` 托盘气泡 |
-| 锁路径 | `lock_path()` / CDP 锁 | 种子路径 / `/tmp` | `tempfile.gettempdir()`（不硬编码 `/tmp`） |
+| 桌面通知 | `_notify()` | `notify-send` | `osascript` 通知中心 | PowerShell `NotifyIcon` 托盘气泡 |
+| 锁路径 | `lock_path()` / CDP 锁 | 种子路径 / `tempfile.gettempdir()` | 同 Linux | `tempfile.gettempdir()`（不硬编码 `/tmp`） |
 
 `profile_strategy()` 返回 `"seed+work"`（POSIX）或 `"direct"`（Windows），供日志/诊断用。
 
@@ -87,3 +87,12 @@ data/profiles/chrome_work/     ← 工作副本（每次启动从种子复制，
 根目录 `Dockerfile` 是 Linux-only 部署草稿：`python:3.13-slim` + Google Chrome + Xvfb + 中文字体，
 CMD 用 `Xvfb :99` 起虚拟屏再跑 `ui_server.py --host 0.0.0.0:8789`，数据挂 `/app/data` 卷。
 **未 docker build、未运行验证**——只是记录部署形态。Windows 不走此镜像。
+
+## 8. 标准项目文件（草稿，未构建未测试）
+
+- `Dockerfile`：Linux-only 镜像（python:3.13-slim + Chrome + Xvfb + 中文字体）
+- `docker-compose.yml`：单服务编排，挂 `./data` 卷、映射 8789
+- `.dockerignore`：排除 data/ venv/ .git/ 等，防止登录态进镜像
+- `Makefile`：`run` / `test` / `build-web` / `e2e` / `docker-*` 入口
+
+以上均为**标准项目形态的记录**，未执行 docker build / compose up。

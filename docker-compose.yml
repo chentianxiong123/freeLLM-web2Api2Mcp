@@ -1,0 +1,25 @@
+# Web2MCP 容器编排（草稿：未构建未验证）
+#
+# 用法（未验证）：
+#   docker compose up -d
+#   docker compose logs -f
+#
+# 注意：容器外需先有登录态——在容器里点平台「登录」按钮会开有头 Chrome，
+# 需要 DISPLAY（镜像里已起 Xvfb :99）。首次使用建议先 docker exec 进去登录。
+
+services:
+  web2mcp:
+    build: .
+    image: web2mcp:local
+    container_name: web2mcp
+    restart: unless-stopped
+    ports:
+      - "8789:8789"
+    environment:
+      DISPLAY: ":99"
+      PYTHONUNBUFFERED: "1"
+      FREELLM_DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+    # Xvfb 在 CMD 里启动；如改用独立 Xvfb 服务可取消下面注释
+    # depends_on: [xvfb]
