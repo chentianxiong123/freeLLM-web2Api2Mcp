@@ -57,7 +57,8 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
         "new_chat_button_text": "开启新对话",
         "new_chat_shortcut": "",
         "send_selector": "#send-btn",
-        "message_list_selector": "#messages",
+        "message_list_selector": ".markdown-body",  # 多轮时多节点（与秘塔同构）
+        "last_message_only": True,  # 只取最后答案节点（验证多节点完成判据）
         "exclude_selectors": [".toolbar"],
         "generating_selector": "[class*=\"typing\"]",
         "anchor_normalize": True,
@@ -81,8 +82,7 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
             "snippet": ".source-snippet",
             "date": ".source-date",
         },
-        "last_message_only": False,
-        "fast_mode": True,  # mock 快速模式：关拟人延迟/事件驱动等待
+        "fast_mode": True,  # mock 快速模式：关拟人延迟
     }
 
 

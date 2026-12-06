@@ -243,9 +243,11 @@ function renderAI(box, msg){
   toggle.onclick=()=>tb.classList.toggle('open');
   d.appendChild(tb);
 
-  // 结果区（回答正文）
+  // 结果区（回答正文）——用 markdown-body 包裹，模拟秘塔多轮时
+  // 页面有多个独立答案节点（旧答案 + 新答案共存）的真实形态
   const p=document.createElement('div'); p.className='answer-text'; p.textContent=msg.answer;
-  d.appendChild(p);
+  const md=document.createElement('div'); md.className='markdown-body'; md.appendChild(p);
+  d.appendChild(md);
 
   // 「N 个网页」chip：点击展开右侧搜索结果抽屉（对齐 DeepSeek）
   if(msg.sourcesLen){
