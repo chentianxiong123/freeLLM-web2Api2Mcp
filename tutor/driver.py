@@ -360,11 +360,22 @@ class WebDriver:
         out: list[dict] = []
         items = self.page.locator(self.p.sources_item_selector)
         n = items.count()
+        # 先等异步渲染的条目出现，等不到再点 trigger 展开抽屉
+        if n == 0:
+            try:
+                self.page.wait_for_function(
+                    "sel => document.querySelectorAll(sel).length > 0",
+                    arg=self.p.sources_item_selector, timeout=3000, polling=100)
+                n = items.count()
+            except Exception:  # noqa: BLE001
+                pass
         if n == 0 and self.p.sources_trigger_selector:
             trig = self.page.locator(self.p.sources_trigger_selector).last
             if trig.count():
                 trig.click()
-                self.page.wait_for_timeout(300)
+                self.page.wait_for_function(
+                    "sel => document.querySelectorAll(sel).length > 0",
+                    arg=self.p.sources_item_selector, timeout=5000, polling=100)
                 items = self.page.locator(self.p.sources_item_selector)
                 n = items.count()
         if n == 0:

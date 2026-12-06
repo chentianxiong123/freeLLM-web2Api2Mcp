@@ -52,14 +52,23 @@ _OBSERVER_TICK_JS = r"""() => {
     const body = norm(document.body ? document.body.innerText : '');
     if (c.captchaTexts.some(t => body.includes(t))) return 'captcha';
   }
+  const nodes = [...document.querySelectorAll(c.msgSel)];
+  const lastNode = nodes[nodes.length - 1];
   let parts = [];
-  document.querySelectorAll(c.msgSel).forEach(n => {
+  nodes.forEach(n => {
     const x = n.cloneNode(true);
     if (c.excludeSel) x.querySelectorAll(c.excludeSel).forEach(e => e.remove());
     parts.push(norm(x.innerText));
   });
   const t = parts.join(' | ');
+  // 必须以「最后一个消息节点」为准（与 _messages_text/last_message_only 一致）。
+  // 多轮续接时页面有旧答案+新答案，拼接全部会让旧答案稳定就误判完成，
+  // 而最后节点其实是空的 → _messages_text 拿到空文本。
+  const lastText = lastNode ? norm((() => { const x = lastNode.cloneNode(true);
+    if (c.excludeSel) x.querySelectorAll(c.excludeSel).forEach(e => e.remove());
+    return x.innerText; })()) : '';
   if (t && norm(t) === norm(c.prompt)) return false;
+  if (!lastText) return false;  // 最后节点空 = 新回答还没出来
   let gen = false;
   if (c.genSel) {
     for (const e of document.querySelectorAll(c.genSel)) {
@@ -67,10 +76,10 @@ _OBSERVER_TICK_JS = r"""() => {
       if (s.display !== 'none' && s.visibility !== 'hidden' && e.offsetParent !== null) { gen = true; break; }
     }
   }
-  if (gen) { st.sawGen = true; st.stable = 0; st.last = t; return false; }
-  if (t === st.last && t) st.stable++; else { st.stable = 0; st.last = t; }
+  if (gen) { st.sawGen = true; st.stable = 0; st.last = lastText; return false; }
+  if (lastText === st.last && lastText) st.stable++; else { st.stable = 0; st.last = lastText; }
   const need = st.sawGen ? 1 : c.needStable;
-  if (t && st.stable >= need) st.done = true;
+  if (lastText && st.stable >= need) st.done = true;
   return st.done ? 'done' : false;
 }"""
 
@@ -375,6 +384,16 @@ class AsyncWebDriver:
         out: list[dict] = []
         items = self.page.locator(self.p.sources_item_selector)
         n = await items.count()
+        # 来源面板通常是异步渲染的：先等条目出现（不点任何东西）。
+        # 等不到再尝试点 trigger 展开（抽屉型平台）。
+        if n == 0:
+            try:
+                await self.page.wait_for_function(
+                    "sel => document.querySelectorAll(sel).length > 0",
+                    arg=self.p.sources_item_selector, timeout=3000, polling=100)
+                n = await items.count()
+            except Exception:  # noqa: BLE001 - 等不到，下面尝试点开
+                pass
         if n == 0 and self.p.sources_trigger_selector:
             trig = self.page.locator(self.p.sources_trigger_selector).last
             if await trig.count():
@@ -384,7 +403,6 @@ class AsyncWebDriver:
                     raise SelectorError(
                         f"来源展开触发器点不动: {self.p.sources_trigger_selector!r}"
                         f"（平台 {self.p.key}）") from exc
-                # 事件驱动等来源条目出现（不固定 sleep）
                 try:
                     await self.page.wait_for_function(
                         "sel => document.querySelectorAll(sel).length > 0",
@@ -448,55 +466,61 @@ class AsyncWebDriver:
         return ans or text
 
     async def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
-        # 事件驱动：浏览器内 rAF 状态机（wait_for_function 按帧推进）。
-        # 同时观察「回答完成」与「验证码出现」，谁先到处理谁。
-        # 没有回退、没有兜底：失败就抛错，不藏。
+        """等回答完成。Python 层短轮询 + 浏览器内 tick 状态机。
+
+        不用 wait_for_function：它在 goto_session 导航后 context 变化时，
+        即使 tick 已 done 也不会 resolve（实测超时但 tick='done'）。
+        Python 层 evaluate 每次都在当前 context 执行，不受导航影响。
+        失败就抛错，不藏。
+        """
         deadline = time.monotonic() + timeout
         gen_sel = self.p.generating_selector or ""
         need_stable = STABLE_ROUNDS if gen_sel else (
             self.p.fallback_stable_rounds or FALLBACK_STABLE)
         exclude = (self.p.exclude_selectors or ())
-        # 拆分验证码选择器：text= 是 Playwright 专有，浏览器 JS 里用 body 文本匹配
-        captcha_css = [s for s in CAPTCHA_SELECTORS if not s.startswith("text=")]
+        # Playwright 专有 text= 语法在浏览器 JS 里用 body 文本匹配
+        captcha_css = ",".join(s for s in CAPTCHA_SELECTORS if not s.startswith("text="))
         captcha_texts = [s[5:] for s in CAPTCHA_SELECTORS if s.startswith("text=")]
-        await self.page.evaluate(_OBSERVER_INIT_JS, [
-            self.p.message_list_selector, gen_sel, need_stable,
-            exclude[0] if exclude else "", prompt,
-            ",".join(captcha_css), captcha_texts,
-        ])
-        # 验证码命中 → 返回 'captcha'；完成 → 'done'；否则继续等
         captcha_notified = False
+
         while time.monotonic() < deadline:
-            result = await self.page.wait_for_function(
-                _OBSERVER_TICK_JS,
-                timeout=int((deadline - time.monotonic()) * 1000),
-                polling=100,
-            )
-            state = await result.json_value()
+            # 导航后 __wait_state 可能丢失（页面重载）→ 每次确保 init 过
+            if not await self.page.evaluate("() => !!window.__wait_state"):
+                await self.page.evaluate(_OBSERVER_INIT_JS, [
+                    self.p.message_list_selector, gen_sel, need_stable,
+                    exclude[0] if exclude else "", prompt,
+                    captcha_css, captcha_texts,
+                ])
+            state = await self.page.evaluate(_OBSERVER_TICK_JS)
+            if state is False or state is None:
+                await asyncio.sleep(0.05)
+                continue
             if state == 'captcha':
                 if self.headless:
                     raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
-                # 有头/窗口在屏幕外：通知一次，等验证码消失后再继续（避免通知风暴）
                 if not captcha_notified:
                     sysapi.handle_captcha(self.p.key)
                     captcha_notified = True
                     deadline = max(deadline, time.monotonic() + CAPTCHA_WAIT)
-                # 等验证码元素/文本消失（事件驱动，不循环通知）
-                await self.page.wait_for_function(
-                    "([css, texts]) => {"
-                    "for (const e of document.querySelectorAll(css)) {"
-                    "  const s = getComputedStyle(e);"
-                    "  if (s.display !== 'none' && s.visibility !== 'hidden' && e.offsetParent) return false;"
-                    "}"
-                    "const body = (document.body?.innerText || '').replace(/\\s+/g, ' ');"
-                    "return !texts.some(t => body.includes(t));"
-                    "}", arg=[",".join(captcha_css), captcha_texts],
-                    timeout=int((deadline - time.monotonic()) * 1000), polling=200)
-                # 验证码消失，重新初始化状态机继续等同一个回答
+                # 等验证码消失（短轮询，同样不受导航影响）
+                while time.monotonic() < deadline:
+                    gone = await self.page.evaluate(
+                        "([css, texts]) => {"
+                        "for (const e of document.querySelectorAll(css)) {"
+                        "  const s = getComputedStyle(e);"
+                        "  if (s.display !== 'none' && s.visibility !== 'hidden' && e.offsetParent) return false;"
+                        "}"
+                        "const body = (document.body?.innerText || '').replace(/\\s+/g, ' ');"
+                        "return !texts.some(t => body.includes(t));"
+                        "}", [captcha_css, captcha_texts])
+                    if gone:
+                        break
+                    await asyncio.sleep(0.2)
+                # 验证码消失，重置状态机继续等同一个回答
                 await self.page.evaluate(_OBSERVER_INIT_JS, [
                     self.p.message_list_selector, gen_sel, need_stable,
                     exclude[0] if exclude else "", prompt,
-                    ",".join(captcha_css), captcha_texts,
+                    captcha_css, captcha_texts,
                 ])
                 continue
             # state == 'done'
