@@ -319,7 +319,6 @@ document.querySelectorAll('.mode-btn').forEach(b=>{
   };
 });
 
-let askCount = 0;
 function showTyping(){
   document.querySelectorAll('#loading, .typing').forEach(n=>n.remove());
   const l=document.createElement('div'); l.id='loading'; l.className='typing';
@@ -336,10 +335,14 @@ function submit(){
   if(!store[uuid]) store[uuid]={title:text.slice(0,12), ts:Date.now(), msgs:[], sources:[]};
   store[uuid].msgs.push({role:'user', text});
   save(store);
-  history.pushState(null,'',BASE+'a/chat/s/'+uuid);
+  const _qs = location.search || '';  // 保留 ?captcha=1 等参数（pushState 不能丢）
+  history.pushState(null,'',BASE+'a/chat/s/'+uuid+_qs);
   renderList();
   render();
+  // askCount 持久化：续接时页面重载会重置 JS 变量，必须从 localStorage 恢复
+  let askCount = parseInt(localStorage.getItem('ds_askcount_' + SITE) || '0', 10) || 0;
   askCount++;
+  localStorage.setItem('ds_askcount_' + SITE, String(askCount));
   if (askCount>=2 && location.search.indexOf('captcha=1')>=0) {
     let c=document.getElementById('captcha');
     if(!c){ c=document.createElement('div'); c.id='captcha'; c.textContent='⚠ 安全验证：请拖动滑块完成验证';

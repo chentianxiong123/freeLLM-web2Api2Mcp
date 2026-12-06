@@ -15,7 +15,7 @@ import time
 from tutor import sessions, sysapi
 from tutor import tasks
 from tutor.drivers import get_driver
-from tutor.config import get_interval, get_provider
+from tutor.config import get_headless, get_interval, get_provider
 from tutor.hub import BrowserHub
 from tutor.scheduler import scheduler
 
@@ -79,7 +79,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             provider = get_provider(platform)
             page = await hub.ensure_page(platform)
 
-            drv = get_driver(platform)(page, provider)
+            drv = get_driver(platform)(page, provider, headless=get_headless())
             # 持久化池：token → (平台, 模式, 会话)
             entry = sessions.pool.get(consumer) or {}
             cid = entry.get("cid") or ""

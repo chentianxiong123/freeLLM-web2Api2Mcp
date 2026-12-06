@@ -27,8 +27,10 @@ from tutor.driver import (
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
-_OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt]) => {
-  window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt};
+_OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt,
+                           captchaCss, captchaTexts]) => {
+  window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt,
+                       captchaCss, captchaTexts};
   window.__wait_state = {last: '', stable: 0, sawGen: false, done: false};
 }"""
 
@@ -36,6 +38,18 @@ _OBSERVER_TICK_JS = r"""() => {
   const c = window.__wait_cfg, st = window.__wait_state;
   if (!c || !st) return false;
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  // 验证码优先：命中就立刻返回，让 Python 侧处理（抛错/通知人工）
+  const visible = e => { const s = getComputedStyle(e);
+    return s.display !== 'none' && s.visibility !== 'hidden' && e.offsetParent !== null; };
+  if (c.captchaCss) {
+    for (const e of document.querySelectorAll(c.captchaCss)) {
+      if (visible(e)) return 'captcha';
+    }
+  }
+  if (c.captchaTexts && c.captchaTexts.length) {
+    const body = norm(document.body ? document.body.innerText : '');
+    if (c.captchaTexts.some(t => body.includes(t))) return 'captcha';
+  }
   let parts = [];
   document.querySelectorAll(c.msgSel).forEach(n => {
     const x = n.cloneNode(true);
@@ -55,7 +69,7 @@ _OBSERVER_TICK_JS = r"""() => {
   if (t === st.last && t) st.stable++; else { st.stable = 0; st.last = t; }
   const need = st.sawGen ? 1 : c.needStable;
   if (t && st.stable >= need) st.done = true;
-  return st.done;
+  return st.done ? 'done' : false;
 }"""
 
 # ---- 全局输入锁（跨页面的鼠标/键盘是浏览器全局状态）----
@@ -414,32 +428,6 @@ class AsyncWebDriver:
         except Exception:  # noqa: BLE001
             return ""
 
-    async def _detect_captcha(self) -> bool:
-        """安全验证：出现且可见才算（常驻隐藏元素不误判）。
-
-        与 _generating 同理：不能只看 `.first`，要“任一匹配元素可见”。
-        """
-        for sel in CAPTCHA_SELECTORS:
-            try:
-                locs = self.page.locator(sel)
-                for i in range(await locs.count()):
-                    try:
-                        if await locs.nth(i).is_visible():
-                            return True
-                    except Exception:  # noqa: BLE001
-                        continue
-            except Exception:  # noqa: BLE001
-                continue
-        return False
-
-    async def _wait_captcha(self, deadline: float) -> None:
-        if await self._detect_captcha():
-            if self.headless:
-                raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
-            # 弹系统通知叫人处理（不弹通知用户不知道在卡验证码）
-            sysapi.handle_captcha(self.p.key)
-            await asyncio.sleep(CAPTCHA_WAIT)
-
     def _extract_answer(self, text: str, prompt: str) -> str:
         norm_prompt = self._normalize(prompt)
         idx = text.find(norm_prompt)
@@ -451,26 +439,63 @@ class AsyncWebDriver:
 
     async def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
         # 事件驱动：浏览器内 rAF 状态机（wait_for_function 按帧推进）。
+        # 同时观察「回答完成」与「验证码出现」，谁先到处理谁。
         # 没有回退、没有兜底：失败就抛错，不藏。
         deadline = time.monotonic() + timeout
         gen_sel = self.p.generating_selector or ""
         need_stable = STABLE_ROUNDS if gen_sel else (
             self.p.fallback_stable_rounds or FALLBACK_STABLE)
         exclude = (self.p.exclude_selectors or ())
+        # 拆分验证码选择器：text= 是 Playwright 专有，浏览器 JS 里用 body 文本匹配
+        captcha_css = [s for s in CAPTCHA_SELECTORS if not s.startswith("text=")]
+        captcha_texts = [s[5:] for s in CAPTCHA_SELECTORS if s.startswith("text=")]
         await self.page.evaluate(_OBSERVER_INIT_JS, [
             self.p.message_list_selector, gen_sel, need_stable,
             exclude[0] if exclude else "", prompt,
+            ",".join(captcha_css), captcha_texts,
         ])
-        await self.page.wait_for_function(
-            _OBSERVER_TICK_JS,
-            timeout=int((deadline - time.monotonic()) * 1000),
-            polling=100,  # 固定 100ms：rAF 在后台 tab 被节流不触发
-        )
-        txt = await self._messages_text()
-        if not txt:
-            raise TimeoutError("等待回答超时")
-        direct = await self._answer_text()
-        return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
+        # 验证码命中 → 返回 'captcha'；完成 → 'done'；否则继续等
+        captcha_notified = False
+        while time.monotonic() < deadline:
+            result = await self.page.wait_for_function(
+                _OBSERVER_TICK_JS,
+                timeout=int((deadline - time.monotonic()) * 1000),
+                polling=100,
+            )
+            state = await result.json_value()
+            if state == 'captcha':
+                if self.headless:
+                    raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
+                # 有头/窗口在屏幕外：通知一次，等验证码消失后再继续（避免通知风暴）
+                if not captcha_notified:
+                    sysapi.handle_captcha(self.p.key)
+                    captcha_notified = True
+                    deadline = max(deadline, time.monotonic() + CAPTCHA_WAIT)
+                # 等验证码元素/文本消失（事件驱动，不循环通知）
+                await self.page.wait_for_function(
+                    "([css, texts]) => {"
+                    "for (const e of document.querySelectorAll(css)) {"
+                    "  const s = getComputedStyle(e);"
+                    "  if (s.display !== 'none' && s.visibility !== 'hidden' && e.offsetParent) return false;"
+                    "}"
+                    "const body = (document.body?.innerText || '').replace(/\\s+/g, ' ');"
+                    "return !texts.some(t => body.includes(t));"
+                    "}", arg=[",".join(captcha_css), captcha_texts],
+                    timeout=int((deadline - time.monotonic()) * 1000), polling=200)
+                # 验证码消失，重新初始化状态机继续等同一个回答
+                await self.page.evaluate(_OBSERVER_INIT_JS, [
+                    self.p.message_list_selector, gen_sel, need_stable,
+                    exclude[0] if exclude else "", prompt,
+                    ",".join(captcha_css), captcha_texts,
+                ])
+                continue
+            # state == 'done'
+            txt = await self._messages_text()
+            if not txt:
+                raise TimeoutError("等待回答超时")
+            direct = await self._answer_text()
+            return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
+        raise TimeoutError("等待回答超时（含验证码人工处理期）")
 
 
     async def check_logged_in(self) -> bool:
