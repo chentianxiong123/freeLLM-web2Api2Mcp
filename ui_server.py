@@ -690,6 +690,41 @@ def api_cookie_add(req: CookieAddReq) -> dict:
     return {"ok": True}
 
 
+# ---------- Cookie 保险箱：单平台多账号命名快照 + 替换式切换 ----------
+
+
+class VaultReq(BaseModel):
+    key: str
+    name: str
+    ok: bool = True
+
+
+@app.post("/api/state/vault/save")
+def api_vault_save(req: VaultReq) -> dict:
+    return cookies.vault_save(req.key, req.name)
+
+
+@app.get("/api/state/vault/list")
+def api_vault_list(key: str) -> dict:
+    return cookies.vault_list(key)
+
+
+@app.post("/api/state/vault/switch")
+def api_vault_switch(req: VaultReq) -> dict:
+    try:
+        return cookies.vault_switch(req.key, req.name)
+    except FileNotFoundError as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.post("/api/state/vault/delete")
+def api_vault_delete(req: VaultReq) -> dict:
+    try:
+        return cookies.vault_delete(req.key, req.name)
+    except FileNotFoundError as e:
+        return {"ok": False, "error": str(e)}
+
+
 @app.post("/api/login/start")
 def api_login_start(key: str, mode: str = "login") -> dict:
     """起 login_worker 子进程，弹「系统 Chrome」登录窗口。"""

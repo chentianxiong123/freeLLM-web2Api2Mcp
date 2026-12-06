@@ -233,4 +233,13 @@ export const api = {
     j<{ ok: boolean }>('/api/state/cookie/delete', json({ key, name, domain })),
   cookieAdd: (key: string, name: string, value: string, domain: string, path = '/') =>
     j<{ ok: boolean }>('/api/state/cookie/add', json({ key, name, value, domain, path })),
+  // Cookie 保险箱：单平台多账号命名快照 + 替换式切换
+  vaultSave: (key: string, name: string) =>
+    j<{ ok: boolean; key: string; name: string; count: number; path: string }>('/api/state/vault/save', { method: 'POST', ...json({ key, name }) }),
+  vaultList: (key: string) =>
+    j<{ ok: boolean; key: string; vaults: { name: string; count: number; mtime: number }[] }>(`/api/state/vault/list?key=${encodeURIComponent(key)}`),
+  vaultSwitch: (key: string, name: string) =>
+    j<{ ok: boolean; key: string; name: string; removed: number; loaded: number; need_reload: boolean; error?: string }>('/api/state/vault/switch', { method: 'POST', ...json({ key, name }) }),
+  vaultDelete: (key: string, name: string) =>
+    j<{ ok: boolean; key: string; name: string; error?: string }>('/api/state/vault/delete', { method: 'POST', ...json({ key, name }) }),
 }

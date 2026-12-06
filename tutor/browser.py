@@ -48,12 +48,25 @@ def channel() -> str:
 class BrowserSession:
     """单例浏览器会话（复用系统浏览器 + 持久化 profile + 锁）。"""
 
+    _instance: "BrowserSession | None" = None
+
+    def __new__(cls) -> "BrowserSession":
+        # 真单例：所有 BrowserSession() 返回同一实例，共享同一把锁。
+        # 否则每次 new 都拿一把不释放的 flock，同进程连调两个 cookie API 会死锁。
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._initialized = False
+        return cls._instance
+
     def __init__(self) -> None:
+        if getattr(self, "_initialized", False):
+            return
         self._pw = None
         self._context: BrowserContext | None = None
         self._browser = None
         self._cdp = False
         self._lock: ProfileLock | None = None
+        self._initialized = True
 
     # -- 内部 --------------------------------------------------------
 

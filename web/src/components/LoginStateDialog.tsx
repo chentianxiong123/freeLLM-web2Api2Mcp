@@ -10,6 +10,7 @@ import {
   KeyRound,
 } from 'lucide-react'
 import { api, type PlatformCookieInfo } from '@/lib/api'
+type VaultInfo = { name: string; count: number; mtime: number }
 import {
   Dialog,
   DialogContent,
@@ -40,6 +41,16 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
   const [v, setV] = useState('')
   const [d, setD] = useState('')
   const [busy, setBusy] = useState(false)
+  // Cookie 保险箱：单平台多账号命名快照 + 替换式切换
+  const [vaultKey, setVaultKey] = useState<string>('')
+  const [vaultName, setVaultName] = useState('')
+  const [vaults, setVaults] = useState<VaultInfo[]>([])
+
+  const loadVaults = async (key: string) => {
+    if (!key) { setVaults([]); return }
+    const r = await api.vaultList(key)
+    setVaults(r.vaults ?? [])
+  }
 
   const load = async () => {
     setBusy(true)
@@ -223,6 +234,61 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
               </div>
             )
           })}
+        </div>
+
+        {/* Cookie 保险箱：单平台多账号命名快照 + 替换式切换 */}
+        <div className="mt-6 rounded-lg border p-4">
+          <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold">
+            <KeyRound className="h-4 w-4" /> Cookie 保险箱（单平台多账号切换）
+          </h3>
+          <p className="mb-3 text-xs text-muted-foreground">
+            切出 = 把当前该平台的登录态存成命名快照；切入 = 删光该平台旧 cookie 再导入快照（替换，不叠加），
+            不影响其他平台。切入后需刷新页面或重新握手才生效。
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+              value={vaultKey}
+              onChange={(e) => { setVaultKey(e.target.value); loadVaults(e.target.value) }}
+            >
+              <option value="">选择平台…</option>
+              {plats.map((p) => <option key={p.platform} value={p.platform}>{p.name || p.platform}</option>)}
+            </select>
+            <Input
+              className="h-9 w-40"
+              placeholder="快照名（如 账号A）"
+              value={vaultName}
+              onChange={(e) => setVaultName(e.target.value)}
+            />
+            <Button size="sm" disabled={!vaultKey || !vaultName} onClick={async () => {
+              const r = await api.vaultSave(vaultKey, vaultName)
+              alert(`已切出 ${vaultKey}/${vaultName}：${r.count} 个 cookie`)
+              setVaultName('')
+              loadVaults(vaultKey)
+              load()
+            }}>切出保存</Button>
+          </div>
+          {vaultKey && <div className="mt-3 space-y-1.5">
+            {vaults.length === 0 && <p className="text-xs text-muted-foreground">该平台暂无快照</p>}
+            {vaults.map((v) => (
+              <div key={v.name} className="flex items-center justify-between rounded-md bg-muted/40 px-3 py-2 text-sm">
+                <span>{v.name} <span className="text-xs text-muted-foreground">({v.count} cookie · {new Date(v.mtime * 1000).toLocaleString()})</span></span>
+                <div className="flex gap-1.5">
+                  <Button size="sm" variant="outline" onClick={async () => {
+                    if (!window.confirm(`切入 ${vaultKey}/${v.name}？当前该平台的 cookie 会被替换（不影响其他平台）。`)) return
+                    const r = await api.vaultSwitch(vaultKey, v.name)
+                    if (r.ok) alert(`已切入 ${v.name}：移除 ${r.removed} / 载入 ${r.loaded}。请刷新页面或重新握手。`)
+                    else alert(`切入失败：${r.error}`)
+                    load()
+                  }}>切入</Button>
+                  <Button size="sm" variant="ghost" onClick={async () => {
+                    await api.vaultDelete(vaultKey, v.name)
+                    loadVaults(vaultKey)
+                  }}><Trash2 className="h-3.5 w-3.5" /></Button>
+                </div>
+              </div>
+            ))}
+          </div>}
         </div>
       </DialogContent>
     </Dialog>

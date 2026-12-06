@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from urllib.parse import urlparse
 
 from tutor.browser import BrowserSession
@@ -152,3 +153,94 @@ def add_cookie(key: str, name: str, value: str, domain: str, path: str = "/") ->
             "httpOnly": False, "secure": False, "sameSite": "Lax",
         }])
     return True
+
+
+# ---------- Cookie 保险箱：单平台多账号命名快照 + 替换式切换 ----------
+#
+# 与 export_platform/import_platform 的区别：
+# - 那份是单平台唯一文件，import 是 add_cookies（叠加），做不到账号切换
+# - 这里按「平台 + 名字」存多份，switch 是**先删光该平台 cookie 再导入**（替换），
+#   真正做到「切出当前账号 / 切入另一个账号」，且不动其他平台。
+# 全部共用一份 profile/cookie 仍是默认；保险箱只在用户显式切换时生效。
+
+VAULT_DIR = STATE_DIR / "vault"
+
+
+def _safe_name(name: str) -> str:
+    """快照名只接受安全文件名字符，防路径穿越。"""
+    import re
+    if not name or len(name) > 60:
+        raise ValueError("快照名不能为空且不超过 60 字符")
+    safe = re.sub(r'[^\w\u4e00-\u9fff\-]', '_', name)
+    if safe in (".", ".."):
+        raise ValueError("非法快照名")
+    return safe
+
+
+def _vault_path(key: str, name: str) -> Path:
+    p = VAULT_DIR / _safe_name(key) / f"{_safe_name(name)}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _platform_cookies(ctx, key: str) -> list[dict]:
+    host = _host(load_providers()[key].url)
+    return [c for c in ctx.cookies() if _match(c.get("domain", ""), host)]
+
+
+def vault_save(key: str, name: str) -> dict:
+    """把当前浏览器里该平台的 cookie 存成命名快照。"""
+    load_providers()[key]  # key 校验
+    bs = BrowserSession()
+    with bs.session() as ctx:
+        own = _platform_cookies(ctx, key)
+    p = _vault_path(key, name)
+    p.write_text(json.dumps({"cookies": own, "origins": []}, ensure_ascii=False, indent=2),
+                 encoding="utf-8")
+    return {"ok": True, "key": key, "name": name, "count": len(own), "path": str(p)}
+
+
+def vault_list(key: str) -> dict:
+    """列出该平台所有快照（名字 + cookie 数 + 修改时间）。"""
+    load_providers()[key]
+    d = VAULT_DIR / _safe_name(key)
+    items = []
+    if d.exists():
+        for f in sorted(d.glob("*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+                n = len(data.get("cookies", []))
+            except Exception:
+                n = -1
+            items.append({"name": f.stem, "count": n, "mtime": f.stat().st_mtime})
+    return {"ok": True, "key": key, "vaults": items}
+
+
+def vault_switch(key: str, name: str) -> dict:
+    """替换式切换：删光当前该平台 cookie → 导入快照。不动其他平台。"""
+    load_providers()[key]
+    p = _vault_path(key, name)
+    if not p.exists():
+        raise FileNotFoundError(f"无快照: {key}/{name}")
+    data = json.loads(p.read_text(encoding="utf-8"))
+    incoming = data.get("cookies", [])
+    bs = BrowserSession()
+    with bs.session() as ctx:
+        # 删当前该平台所有 cookie（按 host 匹配），只动这一家
+        current = _platform_cookies(ctx, key)
+        if current:
+            ctx.remove_cookies([{"name": c["name"], "domain": c.get("domain", "")}
+                                for c in current])
+        if incoming:
+            ctx.add_cookies(incoming)
+    return {"ok": True, "key": key, "name": name, "removed": len(current),
+            "loaded": len(incoming), "need_reload": True}
+
+
+def vault_delete(key: str, name: str) -> dict:
+    """删除一份快照文件。"""
+    p = _vault_path(key, name)
+    if not p.exists():
+        raise FileNotFoundError(f"无快照: {key}/{name}")
+    p.unlink()
+    return {"ok": True, "key": key, "name": name}
