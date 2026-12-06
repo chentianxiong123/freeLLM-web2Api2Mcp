@@ -15,6 +15,15 @@ from playwright.sync_api import Locator, Page
 
 from tutor.config import Provider
 
+
+class SelectorError(RuntimeError):
+    """配了选择器但抓不到——明确报错，不静默返回空。"""
+
+
+class LoginExpiredError(RuntimeError):
+    """上游登录态失效——明确报错，不静默超时。"""
+
+
 TYPING_MAX_LEN = 40  # 短于此逐字符输入（拟人），超过 fill（模拟粘贴）
 TYPING_DELAY = (30, 80)  # 逐字符延迟范围（毫秒）
 STABLE_ROUNDS = 1  # 生成信号消失后需连续稳定轮数
@@ -219,32 +228,27 @@ class WebDriver:
             return False
 
     def _messages_text(self) -> str:
-        """取消息区文本；exclude_selectors 里的噪声元素（工具栏/建议/推荐）先剔除。"""
+        """取消息区文本；配了选择器却抓不到 → SelectorError（不静默返回空）。"""
         if not self.p.message_list_selector:
             return ""
-        try:
-            els = self.page.locator(self.p.message_list_selector)
-            n = els.count()
-            if n == 0:
-                return ""
-            # last_message_only：只取最后一个（秘塔等多轮会话，避免历史答案污染）
-            start = n - 1 if self.p.last_message_only else 0
-            excludes = list(self.p.exclude_selectors or [])
-            txt = ""
-            for i in range(start, n):
-                try:
-                    part = els.nth(i).evaluate(
-                        "(el, ex) => { const c = el.cloneNode(true); "
-                        "ex.forEach(s => c.querySelectorAll(s).forEach(n => n.remove())); "
-                        "return c.innerText; }",
-                        excludes,
-                    )
-                except Exception:  # noqa: BLE001 - 单元素取不到不阻断
-                    continue
-                txt += (part or "") + "\n"
-            return self._normalize(txt)
-        except Exception:  # noqa: BLE001
-            return ""
+        els = self.page.locator(self.p.message_list_selector)
+        n = els.count()
+        if n == 0:
+            raise SelectorError(
+                f"消息区选择器配了却没命中: {self.p.message_list_selector!r}"
+                f"（平台 {self.p.key}，可能改版了）")
+        start = n - 1 if self.p.last_message_only else 0
+        excludes = list(self.p.exclude_selectors or [])
+        txt = ""
+        for i in range(start, n):
+            part = els.nth(i).evaluate(
+                "(el, ex) => { const c = el.cloneNode(true); "
+                "ex.forEach(s => c.querySelectorAll(s).forEach(n => n.remove())); "
+                "return c.innerText; }",
+                excludes,
+            )
+            txt += (part or "") + "\n"
+        return self._normalize(txt)
 
     def _normalize(self, text: str) -> str:
         if self.p.anchor_normalize:
@@ -295,13 +299,11 @@ class WebDriver:
         sel = self.p.answer_selector
         if not sel:
             return ""
-        try:
-            loc = self.page.locator(sel)
-            if loc.count() == 0:
-                return ""
-            return self._normalize(loc.last.inner_text())
-        except Exception:  # noqa: BLE001
-            return ""
+        loc = self.page.locator(sel)
+        if loc.count() == 0:
+            raise SelectorError(
+                f"结果区选择器配了却没命中: {sel!r}（平台 {self.p.key}）")
+        return self._normalize(loc.last.inner_text())
 
     # -- 思考区 / 引用来源（对齐 OpenAI reasoning + 检索注入）-----------
 
@@ -314,33 +316,33 @@ class WebDriver:
         """
         if not self.p.thinking_selector:
             return ""
-        try:
-            toggle_sel = self.p.thinking_toggle_selector or ""
-            body_sel = self.p.thinking_body_selector or ""
-            # 秘塔形态：思考内容容器折叠时不在 DOM 里，先点页面级 toggle
-            if toggle_sel and not body_sel:
-                tg = self.page.locator(toggle_sel).last
-                if tg.count() and tg.is_visible():
-                    if self.page.locator(self.p.thinking_selector).count() == 0:
-                        tg.click()
-                        self.page.wait_for_timeout(300)
-            boxes = self.page.locator(self.p.thinking_selector)
-            if boxes.count() == 0:
-                return ""
-            box = boxes.last
-            if body_sel and toggle_sel:
-                body = box.locator(body_sel).first
-                if body.count() and not body.is_visible():
-                    tg = box.locator(toggle_sel).first
-                    if tg.count():
-                        tg.click()
-                        self.page.wait_for_timeout(200)
-            loc = box.locator(body_sel).first if body_sel else box
-            if loc.count() == 0:
-                return ""
-            return self._normalize(loc.inner_text())
-        except Exception:  # noqa: BLE001 - 思考区取不到不阻断回答
-            return ""
+        toggle_sel = self.p.thinking_toggle_selector or ""
+        body_sel = self.p.thinking_body_selector or ""
+        # 秘塔形态：思考内容容器折叠时不在 DOM 里，先点页面级 toggle
+        if toggle_sel and not body_sel:
+            tg = self.page.locator(toggle_sel).last
+            if tg.count() and tg.is_visible():
+                if self.page.locator(self.p.thinking_selector).count() == 0:
+                    tg.click()
+                    self.page.wait_for_timeout(300)
+        boxes = self.page.locator(self.p.thinking_selector)
+        if boxes.count() == 0:
+            raise SelectorError(
+                f"思考区选择器配了却没命中: {self.p.thinking_selector!r}"
+                f"（平台 {self.p.key}，可能改版了）")
+        box = boxes.last
+        if body_sel and toggle_sel:
+            body = box.locator(body_sel).first
+            if body.count() and not body.is_visible():
+                tg = box.locator(toggle_sel).first
+                if tg.count():
+                    tg.click()
+                    self.page.wait_for_timeout(200)
+        loc = box.locator(body_sel).first if body_sel else box
+        if loc.count() == 0:
+            raise SelectorError(
+                f"思考内容选择器配了却没命中: {body_sel!r}（平台 {self.p.key}）")
+        return self._normalize(loc.inner_text())
 
     def get_sources(self) -> list[dict]:
         """抓引用来源（url/title/snippet/date）。
@@ -356,44 +358,42 @@ class WebDriver:
             return []
         fields = self.p.source_fields or {}
         out: list[dict] = []
-        try:
-            items = self.page.locator(self.p.sources_item_selector)
-            n = items.count()
-            if n == 0 and self.p.sources_trigger_selector:
-                try:
-                    trig = self.page.locator(self.p.sources_trigger_selector).last
-                    if trig.count():
-                        trig.click()
-                        self.page.wait_for_timeout(300)
-                        items = self.page.locator(self.p.sources_item_selector)
-                        n = items.count()
-                except Exception:  # noqa: BLE001
-                    pass
-            for i in range(n):
-                it = items.nth(i)
-                rec: dict = {}
-                for field, sel in fields.items():
-                    if not sel:
-                        continue
-                    try:
-                        sub = it.locator(sel).first
-                        if sub.count() == 0:
-                            continue
-                        if field == "title":
-                            a = it.locator(f"{sel} a, a").first
-                            if a.count():
-                                rec["url"] = a.get_attribute("href") or ""
-                                rec["title"] = a.inner_text().strip()
-                            else:
-                                rec["title"] = sub.inner_text()
-                        else:
-                            rec[field] = sub.inner_text()
-                    except Exception:  # noqa: BLE001
-                        continue
-                if rec:
-                    out.append(rec)
-        except Exception:  # noqa: BLE001
-            return []
+        items = self.page.locator(self.p.sources_item_selector)
+        n = items.count()
+        if n == 0 and self.p.sources_trigger_selector:
+            trig = self.page.locator(self.p.sources_trigger_selector).last
+            if trig.count():
+                trig.click()
+                self.page.wait_for_timeout(300)
+                items = self.page.locator(self.p.sources_item_selector)
+                n = items.count()
+        if n == 0:
+            raise SelectorError(
+                f"来源选择器配了却没命中: {self.p.sources_item_selector!r}"
+                f"（平台 {self.p.key}，可能改版了）")
+        for i in range(n):
+            it = items.nth(i)
+            rec: dict = {}
+            for field, sel in fields.items():
+                if not sel:
+                    continue
+                sub = it.locator(sel).first
+                if sub.count() == 0:
+                    continue
+                if field == "title":
+                    a = it.locator(f"{sel} a, a").first
+                    if a.count():
+                        rec["url"] = a.get_attribute("href") or ""
+                        rec["title"] = a.inner_text().strip()
+                    else:
+                        rec["title"] = sub.inner_text()
+                else:
+                    rec[field] = sub.inner_text()
+            if rec:
+                out.append(rec)
+        if not out:
+            raise SelectorError(
+                f"来源条数>0 但字段全没抓到: {self.p.source_fields}（平台 {self.p.key}）")
         return out
 
     def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
@@ -427,12 +427,12 @@ class WebDriver:
     # -- 登录检测 ------------------------------------------------------
 
     def check_logged_in(self) -> bool:
-        """用平台配置的选择器判断是否已登录。"""
-        try:
-            if self.p.logged_in_selector:
-                return self.page.locator(self.p.logged_in_selector).count() > 0
-            if self.p.logged_out_selector:
-                return self.page.locator(self.p.logged_out_selector).count() == 0
-        except Exception:  # noqa: BLE001
-            return False
-        return False
+        """用平台配置的选择器判断是否已登录（只看可见性，不吞异常）。"""
+        if self.p.logged_in_selector:
+            loc = self.page.locator(self.p.logged_in_selector).first
+            return loc.count() > 0 and loc.is_visible()
+        if self.p.logged_out_selector:
+            loc = self.page.locator(self.p.logged_out_selector).first
+            return not (loc.count() > 0 and loc.is_visible())
+        raise SelectorError(
+            f"平台 {self.p.key} 没配任何登录态选择器，无法判断是否掉登录")

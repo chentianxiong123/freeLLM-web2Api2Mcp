@@ -8,6 +8,7 @@ import threading
 import time
 
 from tutor.browser import BrowserSession, hide_window
+from tutor.driver import LoginExpiredError
 from tutor.config import DATA_DIR, get_interval, get_provider, load_providers
 from tutor.driver import WebDriver
 from tutor import sessions, tasks
@@ -126,6 +127,10 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
                     drv.resume(cid)
                 else:
                     drv.new_chat()
+                # 掉登录就明确报错，不静默等到超时
+                if not drv.check_logged_in():
+                    raise LoginExpiredError(
+                        f"平台 {platform} 登录态失效，请在管理台重新登录后再试")
                 drv.set_model(model)
                 drv.send(prompt)
                 answer = drv.wait_answer(prompt, timeout=90.0)

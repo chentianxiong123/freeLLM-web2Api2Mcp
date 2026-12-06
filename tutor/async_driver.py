@@ -19,22 +19,12 @@ from tutor.driver import (
     CAPTCHA_WAIT,
     CaptchaError,
     FALLBACK_STABLE,
+    LoginExpiredError,
+    SelectorError,
     STABLE_ROUNDS,
     TYPING_DELAY,
     TYPING_MAX_LEN,
 )
-
-
-class SelectorError(RuntimeError):
-    """配了选择器但抓不到/抓错——明确报错，不静默返回空。
-
-    没配选择器是正常（该平台没这块能力），返回空；
-    配了却失败 = 配置过期/平台改版，必须暴露，不能藏。
-    """
-
-
-class LoginExpiredError(RuntimeError):
-    """上游登录态失效（页面出现登录入口/头像消失）——明确报错，不静默超时。"""
 
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
