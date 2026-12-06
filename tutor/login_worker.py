@@ -12,9 +12,11 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from tutor.browser import BROWSER_ARGS, STEALTH, channel, profile_dir
+from tutor.browser import BROWSER_ARGS, STEALTH, channel
 from tutor.config import get_provider
 from tutor.lock import ProfileLock
+from tutor.profile_seed import lock_path as profile_lock_path
+from tutor.profile_seed import prepare_work
 
 MAX_SECONDS = 30 * 60  # 窗口最长保留 30 分钟
 
@@ -26,8 +28,8 @@ def main() -> int:
     args = parser.parse_args()
 
     spec = get_provider(args.provider)
-    ud = profile_dir()
-    lock = ProfileLock(ud + ".lock", timeout=0)
+    ud = prepare_work()
+    lock = ProfileLock(profile_lock_path(), timeout=0)
     lock.acquire()
 
     try:
@@ -82,8 +84,10 @@ def main() -> int:
     finally:
         lock.release()
 
-    print("登录窗口已关闭，登录态已保存在持久化 profile（膨胀目录已 symlink 到 junk）。",
-          file=sys.stderr)
+    # 工作副本用完即删（登录态已通过 symlink 写回种子）
+    from tutor.profile_seed import discard_work
+    discard_work()
+    print("登录窗口已关闭，登录态已写回种子 profile，工作副本已删。", file=sys.stderr)
     return 0
 
 

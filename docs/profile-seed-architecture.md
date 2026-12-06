@@ -1,0 +1,66 @@
+# Profile 架构决策：种子 + 工作副本（反向软链）
+
+> 2026-12-06 | 决策：弃用「垃圾软链出去」，改用「只留要的、用完就删」
+> 状态：**待实现**（本文档记录决策，后续按此重构）
+
+## 1. 为什么换
+
+之前方案（垃圾软链出去）：种子 = 工作目录，把 Cache/Code Cache/GPUCache/Service Worker 等几十项垃圾 symlink 到 `profile_junk/`。
+
+**问题**：
+- 垃圾清单枚举不完——实测真 Edge 膨胀大头是 Service Worker 218M / IndexedDB 74M / load_statistics.db 62M / Extensions 46M，**全都没在清单里**
+- 清单越长越容易漏、越要考虑 Chrome 会不会替换链接、悬空自愈、跨平台
+
+用户指出反向思考更对：**只留要的**（登录态三件套），不枚举垃圾。
+
+## 2. 新架构
+
+```
+data/profiles/chrome/          ← 种子（纯仓库，永远不被 Chrome 直接打开）
+├── Default/Cookies            ← 真实文件，登录态主体
+├── Default/Local Storage/     ← 真实文件
+├── Default/IndexedDB/         ← 真实文件
+└── Preferences / Local State 等必要配置
+
+data/profiles/chrome_work/     ← 工作副本（每次启动从种子复制，Chrome 在这里跑）
+├── Default/Cookies            → symlink 指向种子（Chrome 写这里 = 直接写种子）
+├── Default/Local Storage/     → symlink 指向种子
+├── Default/IndexedDB/         → symlink 指向种子
+├── Service Worker/            ← 真实目录，随工作副本用完就删
+├── Extensions/                ← 真实目录，同上
+└── Cache/ Code Cache/ ...     ← 真实目录，同上（不用再软链垃圾！）
+```
+
+**流程**：
+1. 启动前 `prepare()`：种子 → 复制成工作副本 → 三件套替换为 symlink 回种子
+2. Chrome 打开工作副本：所有写入落在工作副本，唯独登录态通过 symlink 直接写种子（实时、无回写）
+3. 关窗/服务停止 `discard()`：整个删工作副本
+4. 下次启动重复 1——种子永远干净，只有 9MB
+
+## 3. 两个方案对比
+
+| | 旧（垃圾链出） | 新（工作副本+登录态链回） |
+|---|---|---|
+| 软链数量 | 30 项 | 3 项 |
+| 漏项风险 | 高（已漏 Service Worker 等 3 个最大头） | 低（登录态固定三样） |
+| 种子被 Chrome 打开 | 是 | 否 |
+| 垃圾清理 | symlink + 手动清 junk | 删工作副本，全自动 |
+| 登录态实时性 | 直接写种子 | symlink 写种子，等价 |
+| 脚本步骤 | 少（1 步幂等） | 多（复制+链+删，需封装成函数） |
+
+结论：**新方案更好**。旧方案是"枚举所有垃圾"，新方案是"枚举所有珍宝"——珍宝就三样，不会随时间变多。
+
+## 4. 风险点与对策
+
+1. **SQLite journal**：Cookies 是 SQLite 库，Chrome 写时可能生成 `Cookies-journal` / `Cookies-wal`。若只链 `Cookies` 文件，journal 留在工作副本，删副本时未合并数据可能丢。
+   → 对策：把 `Cookies-journal` / `Cookies-wal` 也软链回种子；实现前本地验证 Chrome 写入模式。
+2. **并发锁**：工作副本和种子不能同时被两个浏览器打开。锁路径必须固定（基于种子路径），不能随工作副本变化。
+3. **脚本执行依赖**：流程步骤多，必须封装成 `prepare()` / `discard()` 两个入口，调用方不自己拼步骤。
+
+## 5. 验收标准
+
+- 种子在任何时候都只有登录态 + 必要配置（~9MB），不含 Service Worker/Cache/Extensions
+- 浏览器运行期修改 cookie（重新登录/站点刷新 token）后，种子里的 Cookies 立刻更新
+- 工作副本删掉后下次启动能重建，登录态不丢
+- 前后端回归绿：pytest / build / 主 e2e
+- 服务 api 200，手动「检测」按钮仍能起浏览器测一次登录态

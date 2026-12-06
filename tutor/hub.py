@@ -23,8 +23,8 @@ from tutor.config import (
     get_mode,
     get_provider,
     load_providers,
-    profile_dir,
 )
+from tutor.profile_seed import prepare_work
 
 STATE_FILE = DATA_DIR / "state.json"
 
@@ -113,7 +113,7 @@ class BrowserHub:
             self._cdp = False
             # Xvfb 模式：浏览器跑在虚拟屏上（有头，真窗口，不打断用户）
             self._context = await self._pw.chromium.launch_persistent_context(
-                user_data_dir=profile_dir(),
+                user_data_dir=prepare_work(),
                 channel=channel(),
                 headless=get_headless(),
                 handle_sigint=False,

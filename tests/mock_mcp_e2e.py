@@ -276,6 +276,16 @@ def main() -> int:
         "verified": {"deepseek": True, "deepseek-slow": True},
     }), encoding="utf-8")
 
+    # 种子 profile：新架构要求种子存在（登录态三件套由它保管）。
+    # mock 不需要登录态，建一个合法空 profile 即可（起一次浏览器生成结构）。
+    from playwright.sync_api import sync_playwright
+    seed = tmp / "data" / "profiles" / "chrome"
+    seed.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        c = pw.chromium.launch_persistent_context(
+            user_data_dir=str(seed), channel="chrome", headless=True)
+        c.close()
+
     env = dict(os.environ,
                FREELLM_DATA_DIR=str(tmp / "data"),
                FREELLM_PLATFORM_DATA=str(tmp / "platforms.json"))

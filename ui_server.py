@@ -90,11 +90,15 @@ _mcp_app = mcp_server.streamable_http_app(
 async def _lifespan(app: FastAPI):
     # MCP session manager 的 task group 靠 lifespan 初始化（mount 子 app 不会自动跑）
     async with _mcp_app.router.lifespan_context(_mcp_app):
-        # 启动瘦身：膨胀目录 symlink 到 junk（登录态始终直接写种子，无回写/无嗅探）
-        from tutor.profile_cleanup import setup_links
-        r = setup_links()
-        print(f"[profile 瘦身] symlink 新建 {r['links_created']} 项 → {r['junk']}", flush=True)
+        # 种子 → 工作副本（登录态软链回种子；垃圾留在副本，用完即删）
+        from tutor.profile_seed import prepare_work
+        w = prepare_work()
+        print(f"[profile] 工作副本就绪: {w}（登录态软链回种子）", flush=True)
         yield
+        # 服务关闭时删工作副本
+        from tutor.profile_seed import discard_work
+        discard_work()
+        print("[profile] 工作副本已删，种子保留登录态", flush=True)
 
 
 app = FastAPI(title="Web2MCP 控制台", lifespan=_lifespan)

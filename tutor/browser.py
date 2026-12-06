@@ -13,8 +13,10 @@ from typing import Iterator
 
 from playwright.sync_api import BrowserContext, sync_playwright
 
-from tutor.config import get_browser, get_cdp_url, get_headless, get_mode, profile_dir
+from tutor.config import get_browser, get_cdp_url, get_headless, get_mode
 from tutor.lock import ProfileLock
+from tutor.profile_seed import lock_path as profile_lock_path
+from tutor.profile_seed import prepare_work
 
 # 反自动化指纹（通用技巧）：掩盖 webdriver / 伪装 chrome / plugins / languages
 STEALTH = """() => {
@@ -87,7 +89,7 @@ class BrowserSession:
             # persistent 模式：自带持久化 profile（登录一次，之后复用）
             self._cdp = False
             self._context = self._pw.chromium.launch_persistent_context(
-                user_data_dir=profile_dir(),
+                user_data_dir=prepare_work(),
                 channel=channel(),
                 headless=headless,
                 handle_sigint=False,
@@ -140,7 +142,7 @@ class BrowserSession:
         if get_mode() == "cdp" and get_cdp_url():
             lock_path = "/tmp/tutor-cdp.lock"
         else:
-            lock_path = profile_dir() + ".lock"
+            lock_path = profile_lock_path()
         if self._lock is None:
             self._lock = ProfileLock(lock_path, timeout=60.0)
             self._lock.acquire()
