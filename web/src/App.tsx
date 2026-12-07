@@ -93,12 +93,6 @@ export default function App() {
             <h1 className="text-base font-semibold leading-tight">Web2MCP 控制台</h1>
             <p className="text-xs text-muted-foreground">网页版 LLM → MCP 工具 · 管理面</p>
           </div>
-          <div className="ml-auto">
-            <Badge variant="outline" className="gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              MCP 控制面
-            </Badge>
-          </div>
         </div>
       </header>
 
