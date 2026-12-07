@@ -50,22 +50,25 @@ export default function App() {
   }, [])
 
   const refresh = useCallback(async () => {
-    try {
-      const [p, s, sc, t, u] = await Promise.all([
-        api.platforms(),
-        api.sessions(),
-        api.schedulerStatus(),
-        api.tasks(),
-        api.usage(),
-      ])
-      setPlats(p)
-      setSessions(s)
-      setSched(sc)
-      setTasks(t)
-      setUsage(u)
-    } catch (e) {
-      console.error('加载失败', e)
-    }
+    // allSettled：任一接口失败只保留失败项，其余正常渲染。
+    // 旧写法 Promise.all 一挂全挂——scheduler/status 曾 500，导致整页「平台总数」显示 0。
+    const [p, s, sc, t, u] = await Promise.allSettled([
+      api.platforms(),
+      api.sessions(),
+      api.schedulerStatus(),
+      api.tasks(),
+      api.usage(),
+    ])
+    if (p.status === 'fulfilled') setPlats(p.value)
+    else console.error('加载平台列表失败', p.reason)
+    if (s.status === 'fulfilled') setSessions(s.value)
+    else console.error('加载会话池失败', s.reason)
+    if (sc.status === 'fulfilled') setSched(sc.value)
+    else console.error('加载调度状态失败', sc.reason)
+    if (t.status === 'fulfilled') setTasks(t.value)
+    else console.error('加载任务日志失败', t.reason)
+    if (u.status === 'fulfilled') setUsage(u.value)
+    else console.error('加载用量失败', u.reason)
   }, [])
 
   useEffect(() => {

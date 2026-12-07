@@ -809,8 +809,7 @@ def api_scheduler_status() -> dict:
     cooling = {}
     for k, v in st["cooling"].items():
         cooling[k] = {"remain": v, "name": plats.get(k, {}).get("name", k)}
-    return {"cooling": cooling, "sessions": st["sessions"],
-            "queue_busy": st["queue_busy"]}
+    return {"cooling": cooling, "sessions": st["sessions"]}
 
 
 @app.get("/api/tasks")
