@@ -312,7 +312,6 @@ async function refresh() {
       <div class="badges">
         <span class="badge ${p.enabled ? 'ok' : 'no'}">${p.enabled ? '🟢 启用' : '🔴 停用'}</span>
         <span class="badge ${p.logged_in ? 'ok' : 'no'}">${p.logged_in ? '✅ 已登录' : '⬜ 未登录'}</span>
-        <span class="badge ${p.verified ? 'ok' : 'warn'}">${p.verified ? '🔧 已验证' : '⚠️ 未验证'}</span>
       </div>
       <div class="ops">
         <button onclick="toggleEnabled('${p.key}',this)">${p.enabled ? '⏸ 停用' : '▶ 启用'}</button>

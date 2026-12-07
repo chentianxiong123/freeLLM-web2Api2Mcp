@@ -5,7 +5,6 @@ export interface Platform {
   name: string
   url: string
   logged_in: boolean
-  verified: boolean
   enabled: boolean
   /** 该平台支持的模式（握手时选） */
   models?: string[]

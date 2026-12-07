@@ -322,7 +322,6 @@ def main() -> int:
     (tmp / "data" / "state.json").write_text(json.dumps({
         "enabled": {"site-a": True, "site-b": True},
         "login": {"site-a": True, "site-b": True},
-        "verified": {"site-a": True, "site-b": True},
     }), encoding="utf-8")
 
     env = dict(os.environ,

@@ -43,7 +43,6 @@ export default function OverviewTab({ plats, sched, onToggle, refresh }: Props) 
                 <div className="mb-3 flex flex-wrap gap-1.5">
                   <Badge variant={p.enabled ? 'success' : 'muted'}>{p.enabled ? '启用中' : '已停用'}</Badge>
                   <Badge variant={p.logged_in ? 'success' : 'muted'}>{p.logged_in ? '已登录' : '未登录'}</Badge>
-                  <Badge variant={p.verified ? 'success' : 'warning'}>{p.verified ? '已验证' : '未验证'}</Badge>
                 </div>
 
                 {remain !== undefined && (

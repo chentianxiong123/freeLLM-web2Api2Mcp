@@ -37,7 +37,7 @@ def _state() -> dict:
     try:
         return json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 - 无状态文件则默认
-        return {"verified": {}, "login": {}, "enabled": {}}
+        return {"login": {}, "enabled": {}}
 
 
 def enabled_platforms() -> list[str]:

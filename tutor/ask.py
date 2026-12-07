@@ -39,7 +39,7 @@ def _state() -> dict:
     try:
         return json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 - 无状态文件则新建
-        return {"verified": {}, "login": {}, "enabled": {}}
+        return {"login": {}, "enabled": {}}
 
 
 def _save(s: dict) -> None:
@@ -56,7 +56,6 @@ def list_llms() -> list[dict]:
             "name": p.name,
             "url": p.url,
             "logged_in": bool(s["login"].get(k)),
-            "verified": bool(s["verified"].get(k)),
             "enabled": bool(s["enabled"].get(k, True)),  # 默认全开
             "models": list((p.models or {}).get("list") or []),
         })

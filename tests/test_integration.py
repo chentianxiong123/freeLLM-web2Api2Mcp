@@ -39,7 +39,7 @@ def test_mcp_list_tool():
 
     out = ask.list_llms()
     assert len(out) == 6
-    assert all({"key", "name", "url", "logged_in", "verified"} <= set(o) for o in out)
+    assert all({"key", "name", "url", "logged_in", "enabled"} <= set(o) for o in out)
 
 
 def test_cdp_mode():

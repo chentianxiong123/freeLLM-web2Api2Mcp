@@ -273,7 +273,6 @@ def main() -> int:
     (tmp / "data" / "state.json").write_text(json.dumps({
         "enabled": {"deepseek": True, "deepseek-slow": True},
         "login": {"deepseek": True, "deepseek-slow": True},
-        "verified": {"deepseek": True, "deepseek-slow": True},
     }), encoding="utf-8")
 
     # 种子 profile：新架构要求种子存在（登录态三件套由它保管）。
