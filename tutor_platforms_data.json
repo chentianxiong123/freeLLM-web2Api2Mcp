@@ -207,5 +207,30 @@
   "source_fields": {
    "title": "[class*=\"contentContainer\" i]"
   }
+ },
+ "sensetime": {
+  "name": "商汤商量",
+  "url": "https://chat.sensetime.com/",
+  "input_selector": "textarea",
+  "pick_largest_input": false,
+  "open_new_chat": true,
+  "new_chat_button_text": "新对话",
+  "new_chat_shortcut": "",
+  "send_selector": "",
+  "message_list_selector": "",
+  "exclude_selectors": [],
+  "generating_selector": "",
+  "anchor_normalize": true,
+  "answer_max_len": 4000,
+  "fallback_stable_rounds": 4,
+  "headless": null,
+  "ready_selector": "textarea",
+  "conversation_id_pattern": "/chat/([^/]+)",
+  "conversation_url_fmt": "{base}/chat/{id}",
+  "logged_in_selector": "",
+  "logged_out_selector": "text=点击登录",
+  "answer_selector": "",
+  "needs_verification": true,
+  "verification_note": "未实测：input_selector/conversation_id_pattern/answer 相关选择器均为推断，首次使用需登录后用 CDP 实测补全；深度思考、联网开关未接入 models（平台可能需要会员）。"
  }
 }
