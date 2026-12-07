@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -827,6 +827,15 @@ def api_usage() -> dict:
 # ---------------------------------------------------------------------------
 # SPA fallback（前端 URL 路由：/sessions 等深链返回 index.html，由前端路由接管）
 # ---------------------------------------------------------------------------
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def favicon() -> FileResponse:
+    """页签图标（dist 根目录静态文件；不挂整个 dist，避免抢 SPA 路由）。"""
+    f = WEB_DIST / "favicon.svg"
+    if not f.exists():
+        raise HTTPException(status_code=404)
+    return FileResponse(f, media_type="image/svg+xml")
 
 
 @app.get("/{full_path:path}", response_class=HTMLResponse)

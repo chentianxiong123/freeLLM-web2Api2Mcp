@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="64" y2="64">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#g)"/>
+  <!-- 机器人脸 -->
+  <rect x="20" y="22" width="24" height="18" rx="5" fill="#fff" opacity="0.92"/>
+  <!-- 眼睛 -->
+  <circle cx="27" cy="30" r="2.2" fill="#6366f1"/>
+  <circle cx="37" cy="30" r="2.2" fill="#6366f1"/>
+  <!-- 天线 -->
+  <line x1="32" y1="22" x2="32" y2="14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="32" cy="12" r="2.5" fill="#fff"/>
+  <!-- 连接点：MCP 联通多平台 -->
+  <circle cx="12" cy="46" r="3" fill="#fff" opacity="0.9"/>
+  <circle cx="32" cy="50" r="3.5" fill="#fff"/>
+  <circle cx="52" cy="46" r="3" fill="#fff" opacity="0.9"/>
+  <line x1="14" y1="44" x2="29" y2="49" stroke="#fff" stroke-width="1.5" opacity="0.6"/>
+  <line x1="35" y1="49" x2="49" y2="44" stroke="#fff" stroke-width="1.5" opacity="0.6"/>
+</svg>
