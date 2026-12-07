@@ -830,12 +830,21 @@ def api_usage() -> dict:
 
 
 @app.get("/favicon.svg", include_in_schema=False)
-def favicon() -> FileResponse:
-    """页签图标（dist 根目录静态文件；不挂整个 dist，避免抢 SPA 路由）。"""
+def favicon_svg() -> FileResponse:
+    """页签图标 SVG（现代浏览器）。"""
     f = WEB_DIST / "favicon.svg"
     if not f.exists():
         raise HTTPException(status_code=404)
     return FileResponse(f, media_type="image/svg+xml")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon_ico() -> FileResponse:
+    """页签图标 ICO（老浏览器兜底）。"""
+    f = WEB_DIST / "favicon.ico"
+    if not f.exists():
+        raise HTTPException(status_code=404)
+    return FileResponse(f, media_type="image/x-icon")
 
 
 @app.get("/{full_path:path}", response_class=HTMLResponse)
