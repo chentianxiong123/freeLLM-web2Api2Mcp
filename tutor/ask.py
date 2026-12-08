@@ -9,6 +9,7 @@ import time
 
 from tutor.browser import BrowserSession, hide_window
 from tutor.driver import LoginExpiredError
+from tutor.task_gate import gate
 from tutor.config import DATA_DIR, get_interval, get_provider, load_providers
 from tutor.driver import WebDriver
 from tutor import sessions, tasks
@@ -105,63 +106,81 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
 
     t0 = time.time()
     model = ""
-    with scheduler.lock(platform):  # per-platform 串行（跨平台可并发）
-        try:
-            _rate_limit(platform)  # 风控：随机间隔（按平台）
-            provider = get_provider(platform)
-            bs = BrowserSession()
-            with bs.session() as ctx:
-                page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                _open_ready(page, provider)
-                # 窗口持续性移出屏幕（一次性，不切来切去）
-                hide_window(page)
-                drv = WebDriver(page, provider)
-                # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
-                entry = sessions.pool.get(consumer) or {}
-                model = entry.get("model", "")
-                cid = entry.get("cid") or conversation_id
-                if entry.get("url"):
-                    drv.goto_session(entry["url"])
-                elif cid:
-                    drv.resume(cid)
-                else:
-                    drv.new_chat()
-                # 掉登录就明确报错，不静默等到超时
-                if not drv.check_logged_in():
-                    raise LoginExpiredError(
-                        f"平台 {platform} 登录态失效，请在管理台重新登录后再试")
-                drv.set_model(model)
-                drv.send(prompt)
-                answer = drv.wait_answer(prompt, timeout=90.0)
-                # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做）。
-                result_cid = cid or drv.current_cid()
-                result_url = page.url
-            scheduler.commit(platform)
-            # 写回持久化池（存真实 URL，续接直跳）
-            if result_cid:
-                sessions.pool.bind(consumer, platform, model,
-                                   result_cid, result_url, count=False)
-            # 用量日志 + 总账（与 async 路径同一口径）
-            tasks.record_call(platform, consumer, prompt, answer, ok=True,
-                              model=model,
-                              duration_ms=int((time.time() - t0) * 1000))
-            return {"answer": answer, "conversation_id": result_cid,
-                    "platform": platform, "model": model,
-                    "thinking": thinking, "sources": sources}
-        except Exception as exc:  # noqa: BLE001 - 失败冷却该平台（降风控）
-            scheduler.on_error(platform)
-            # 失败也算输入：上游确实被问了，输出为 0
-            tasks.record_call(platform, consumer, prompt, "", ok=False,
-                              model=model,
-                              duration_ms=int((time.time() - t0) * 1000),
-                              error=f"{type(exc).__name__}: {exc}",
-                              url=page.url if 'page' in locals() and page is not None else '')
-            raise
+    # 全局任务闸门：问答与归档/登录检测互斥（禁止两个一起用）
+    gate.acquire_chat()
+    try:
+        with scheduler.lock(platform):  # per-platform 串行（跨平台可并发）
+            try:
+                _rate_limit(platform)  # 风控：随机间隔（按平台）
+                provider = get_provider(platform)
+                bs = BrowserSession()
+                with bs.session() as ctx:
+                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    _open_ready(page, provider)
+                    # 窗口持续性移出屏幕（一次性，不切来切去）
+                    hide_window(page)
+                    drv = WebDriver(page, provider)
+                    # 持久化池优先：命中存过 URL 则直跳（不靠模板反推）
+                    entry = sessions.pool.get(consumer) or {}
+                    model = entry.get("model", "")
+                    cid = entry.get("cid") or conversation_id
+                    if entry.get("url"):
+                        drv.goto_session(entry["url"])
+                    elif cid:
+                        drv.resume(cid)
+                    else:
+                        drv.new_chat()
+                    # 掉登录就明确报错，不静默等到超时
+                    if not drv.check_logged_in():
+                        raise LoginExpiredError(
+                            f"平台 {platform} 登录态失效，请在管理台重新登录后再试")
+                    drv.set_model(model)
+                    drv.send(prompt)
+                    answer = drv.wait_answer(prompt, timeout=90.0)
+                    # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做）。
+                    result_cid = cid or drv.current_cid()
+                    result_url = page.url
+                scheduler.commit(platform)
+                # 写回持久化池（存真实 URL，续接直跳）
+                if result_cid:
+                    sessions.pool.bind(consumer, platform, model,
+                                       result_cid, result_url, count=False)
+                # 用量日志 + 总账（与 async 路径同一口径）
+                tasks.record_call(platform, consumer, prompt, answer, ok=True,
+                                  model=model,
+                                  duration_ms=int((time.time() - t0) * 1000))
+                return {"answer": answer, "conversation_id": result_cid,
+                        "platform": platform, "model": model,
+                        "thinking": thinking, "sources": sources}
+            except Exception as exc:  # noqa: BLE001 - 失败冷却该平台（降风控）
+                scheduler.on_error(platform)
+                # 失败也算输入：上游确实被问了，输出为 0
+                tasks.record_call(platform, consumer, prompt, "", ok=False,
+                                  model=model,
+                                  duration_ms=int((time.time() - t0) * 1000),
+                                  error=f"{type(exc).__name__}: {exc}",
+                                  url=page.url if 'page' in locals() and page is not None else '')
+                raise
+
+    finally:
+        gate.release_chat()
 
 
 def check_login(platform: str) -> dict:
-    """真实检测平台登录态（打开页面看选择器命中），并持久化。"""
+    """真实检测平台登录态（打开页面看选择器命中），并持久化。
+
+    走全局闸门（inspect 类）：与问答/归档互斥——同一个 profile 目录
+    同时只能有一个 Chrome 进程（同步 BrowserSession 与 hub 的浏览器会互杀）。
+    """
     provider = get_provider(platform)
+    gate.acquire_inspect()
+    try:
+        return _check_login_locked(platform, provider)
+    finally:
+        gate.release_inspect()
+
+
+def _check_login_locked(platform: str, provider) -> dict:
     bs = BrowserSession()
     with bs.session() as ctx:
         page = ctx.pages[0] if ctx.pages else ctx.new_page()

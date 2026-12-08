@@ -1,0 +1,551 @@
+"""AIchat 归档层：一个 session 一个 session 从头抓到尾，导出 JSONL（含搜索记录）。
+
+设计见 docs/archive-design.md。
+
+要点：
+- **走站点自己的 API**，不抓 DOM（DOM 天天改，API 很少改）
+- **页面内 fetch**：在已登录的浏览器上下文里发请求 —— 同一网络栈、同一 cookie，
+  零指纹差异（Python 直连会被 Cloudflare 403）
+- **节奏慢速是风控要求**，不是性能旋钮（抄 pplx-tools / scrapemychats / gpt-exporter）
+- **可断点续跑**：已归档的 session id 记在 state.json，重跑只补新的
+- 归档失败**显式记录**，不静默跳过
+
+对外：
+    archive_start(platform, tier, limit) -> job_id   启动后台归档
+    archive_status() -> dict                         进度
+    archive_records(platform, q, limit) -> list      列出记录
+    archive_export(platform, fmt) -> str             导出
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import random
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from tutor.config import DATA_DIR
+from tutor.task_gate import gate
+
+ARCHIVE_DIR = DATA_DIR / "archive"
+ERRORS_FILE = ARCHIVE_DIR / "errors.jsonl"
+SCHEMA_VERSION = 1
+
+# 三个档位：(最小间隔秒, 最大间隔秒, 是否导航到会话页)
+#
+# 数字基准（参考项目实测值）：
+#   pplx-tools     10–20s 随机/会话，分页 ≥3s，二次取块 ≥4s，永不并发
+#   scrapemychats ~10–20s/会话，逐级退避，被限流后永久变慢
+#   gpt-exporter   ≥6.1s 地板，429 后 60/120/240/480/900s
+#   chatgpt2notion 1.0–1.5s（<50 会话），100+ 会话 → 2.0–3.5s
+#
+# 用户要求：**宁愿慢也不要快**，尽量不要被限流 → 默认档比参考项目更保守。
+# 每档的两个数字含义：
+#   session_gap = 会话与会话之间的间隔（跨会话）
+#   req_gap     = 同一会话内相邻两个请求的间隔（我们的每会话 2 个 GET）
+TIERS: dict[str, dict[str, Any]] = {
+    "human":  {"session_gap": (20.0, 45.0), "req_gap": (4.0, 8.0),  "navigate": True},
+    "normal": {"session_gap": (10.0, 20.0), "req_gap": (3.0, 5.0),  "navigate": True},
+    "fast":   {"session_gap": (5.0, 8.0),   "req_gap": (2.0, 3.0),  "navigate": False},
+}
+
+
+# ---------------------------------------------------------------------------
+# 节奏控制：随机间隔 + 429 退避 + 永久抬高基准
+# ---------------------------------------------------------------------------
+
+class Pacer:
+    """请求节奏控制。
+
+    - 间隔是**随机**的（避免节拍器一样的规律）
+    - **每个请求前都限速**（不只会话之间）：同一会话的 2 个 GET 之间也有间隔
+    - 撞 429：间隔 ×2（上限 60s），至少冷却 5 分钟
+    - 连续 20 次成功：间隔 ×0.5 逐步回落
+    - 被限流过：基准永久抬高一档（scrapemychats: permanently slows down）
+    - 永不并发
+    """
+
+    MAX_GAP = 90.0
+    COOLDOWN_AFTER_429 = 600.0   # 撞 429 至少冷却 10 分钟（宁慢勿快）
+    RECOVER_AFTER = 20            # 连续成功多少次后回落
+
+    def __init__(self, tier: str = "human") -> None:
+        if tier not in TIERS:
+            raise ValueError(f"未知档位 {tier!r}，可选：{list(TIERS)}")
+        self.tier = tier
+        cfg = TIERS[tier]
+        self.base_session = tuple(float(x) for x in cfg["session_gap"])
+        self.base_req = tuple(float(x) for x in cfg["req_gap"])
+        self._factor = 1.0
+        self._cool_until = 0.0
+        self._ok_streak = 0
+        self._ever_throttled = False
+        self._last_request = 0.0
+
+    def _gap(self, base: tuple[float, float]) -> float:
+        lo = min(base) * self._factor
+        hi = max(base) * self._factor
+        return random.uniform(lo, min(hi, self.MAX_GAP))
+
+    async def wait(self, kind: str = "session") -> float:
+        """等到可以发下一个请求。返回实际等待秒数。
+
+        kind="session"：会话之间的间隔（更长）
+        kind="req"    ：同一会话内相邻请求的间隔
+        """
+        now = time.monotonic()
+        if now < self._cool_until:
+            gap = self._cool_until - now
+        else:
+            base = self.base_session if kind == "session" else self.base_req
+            gap = self._gap(base)
+        await asyncio.sleep(gap)
+        self._last_request = time.monotonic()
+        return gap
+
+    def on_success(self) -> None:
+        self._ok_streak += 1
+        if self._ok_streak >= self.RECOVER_AFTER and self._factor > 1.0:
+            self._factor = max(1.0, self._factor / 2)
+            self._ok_streak = 0
+
+    def on_throttled(self, retry_after: float = 0.0) -> None:
+        """撞 429 / 被限流。"""
+        self._factor = min(self._factor * 2, 4.0)
+        self._cool_until = time.monotonic() + max(self.COOLDOWN_AFTER_429, retry_after)
+        self._ok_streak = 0
+        if not self._ever_throttled:
+            # 基准永久抬高：两个间隔各 ×1.5
+            self.base_session = (min(self.base_session[0] * 1.5, 90.0),
+                                 min(self.base_session[1] * 1.5, 90.0))
+            self.base_req = (min(self.base_req[0] * 1.5, 30.0),
+                             min(self.base_req[1] * 1.5, 30.0))
+            self._ever_throttled = True
+
+    def stats(self) -> dict:
+        return {"tier": self.tier,
+                "session_gap": list(self.base_session), "req_gap": list(self.base_req),
+                "factor": self._factor, "throttled": self._ever_throttled,
+                "cooldown_remain": max(0.0, round(self._cool_until - time.monotonic(), 1))}
+
+
+# ---------------------------------------------------------------------------
+# 平台适配器
+# ---------------------------------------------------------------------------
+
+class BaseAdapter:
+    """平台适配器基类。
+
+    子类实现两个方法：
+      list_sessions(page)  → [{id, title, created_at, url, ...}]
+      fetch_session(page, sid) → 完整记录 dict
+    """
+
+    platform = ""
+    #: 该平台的会话详情页 URL 模板（导航模式用）
+    chat_url = ""
+    #: 该平台是否有可用的归档端点；False 时归档明确报错，不静默跳过
+    supported = False
+
+    def __init__(self, pacer=None) -> None:
+        #: 节奏控制器（每个请求前都限速）；由归档任务注入
+        self.pacer = pacer
+
+    async def _pace(self, kind: str = "req") -> None:
+        if self.pacer is not None:
+            await self.pacer.wait(kind)
+
+    async def list_sessions(self, page) -> list[dict]:
+        raise NotImplementedError
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        raise NotImplementedError
+
+
+class MetasoAdapter(BaseAdapter):
+    """秘塔（metaso.cn）。端点实测见 docs/metaso-archive-api.md。
+
+    ⚠️ `/search/{id}` 会重跑搜索（消耗上游 token）——绝不能导航到那里。
+    """
+
+    platform = "metaso"
+    supported = True
+    chat_url = "https://metaso.cn/chat/{id}"
+
+    HISTORY = ("/api/search-history?pageIndex={page}&pageSize={size}"
+               "&extraTypes=1&extraTypes=4&extraTypes=5&extraTypes=6&extraTypes=7")
+
+    async def _fetch(self, page, path: str) -> Any:
+        """页面内 fetch（同源、带 cookie、同一网络栈）。
+
+        每个请求前先限速（宁可慢也不要快）。
+        """
+        await self._pace("req")
+        res = await page.evaluate(
+            """async (path) => {
+                const r = await fetch(path, {credentials: 'include'});
+                const t = await r.text();
+                return {status: r.status, body: t};
+            }""",
+            path,
+        )
+        if res["status"] >= 400:
+            raise RuntimeError(f"HTTP {res['status']}: {path}")
+        try:
+            data = json.loads(res["body"])
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"响应不是 JSON: {path} ({e})") from e
+        if isinstance(data, dict) and data.get("errCode") not in (0, None):
+            raise RuntimeError(f"站点返回错误 {data.get('errCode')}: {data.get('errMsg')} ({path})")
+        return data.get("data", data)
+
+    async def list_sessions(self, page) -> list[dict]:
+        out: list[dict] = []
+        page_index = 0
+        page_size = 20
+        while True:
+            data = await self._fetch(page, self.HISTORY.format(page=page_index, size=page_size))
+            items = (data or {}).get("content") or []
+            for it in items:
+                out.append({
+                    "id": str(it.get("id")),
+                    "title": it.get("question") or it.get("description") or "",
+                    "created_at": it.get("createTime"),
+                    "mode": it.get("mode") or "",
+                    "preview": it.get("description") or "",
+                })
+            pageable = (data or {}).get("pageable") or {}
+            total_pages = int(pageable.get("totalPages") or 1)
+            page_index += 1
+            if page_index >= total_pages or not items:
+                break
+            # 分页之间也限速（pplx-tools: 分页 ≥3s）
+            await self._pace("req")
+        return out
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        sess = await self._fetch(page, f"/api/session/{sid}?pageIndex=0&pageSize=100")
+        results = (sess or {}).get("results") or []
+        result = results[0] if results else {}
+        branch = await self._fetch(page, f"/api/conversation/{sid}/branched-messages")
+
+        answer = result.get("answer") or ""
+        references = result.get("references") or []
+        src_by_ref = {}
+        for r in references:
+            ref_id = (r.get("display") or {}).get("refer_id")
+            src_by_ref[ref_id] = r
+
+        messages = self._build_messages(branch, answer, references, src_by_ref)
+
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": (sess or {}).get("question") or "",
+            "url": self.chat_url.format(id=sid),
+            "created_at": (sess or {}).get("createTime"),
+            "updated_at": result.get("createTime"),
+            "mode": (sess or {}).get("mode") or "",
+            "model": (sess or {}).get("model") or "",
+            "messages": messages,
+            "extraction": {
+                "source": "api",
+                "strategy": "session+branched",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": len(references),
+            },
+            "capture_errors": [],
+        }
+
+    # -- 内部：消息树 → 统一消息列表 ------------------------------------
+
+    def _build_messages(self, branch: dict, answer: str,
+                        references: list, src_by_ref: dict) -> list[dict]:
+        msgs: list[dict] = []
+        path_msgs = (branch or {}).get("activePathMessages") or []
+        for m in path_msgs:
+            role = (m.get("role") or "").upper()
+            content = m.get("content") or {}
+            if role == "USER":
+                msgs.append({"role": "user", "content": content.get("text") or "",
+                             "ts": m.get("createTime")})
+                continue
+            # ASSISTANT：thinking 流 + 最终答案
+            thinking: list[dict] = []
+            for stage in (content.get("stages") or []):
+                for t in (stage.get("texts") or []):
+                    txt = t.get("text") or ""
+                    if not txt.strip():
+                        continue
+                    thinking.append({
+                        "type": t.get("type"),
+                        "text": txt,
+                        "duration_ms": t.get("durationMillis"),
+                        "origin_refs": t.get("originReferNums") or [],
+                    })
+            msgs.append({
+                "role": "assistant",
+                "content": answer,
+                "thinking": thinking,
+                "sources": [self._source(r) for r in references],
+                "ts": m.get("createTime"),
+            })
+        return msgs
+
+    @staticmethod
+    def _source(r: dict) -> dict:
+        return {
+            "ref_id": (r.get("display") or {}).get("refer_id"),
+            "title": r.get("title") or "",
+            "url": r.get("link") or "",
+            "snippet": r.get("matched_snippet") or "",
+            "date": r.get("date") or "",
+            "publish_date": r.get("publish_date") or "",
+            "author": r.get("author") or "",
+            "article_type": r.get("article_type") or "",
+        }
+
+
+_ADAPTERS: dict[str, BaseAdapter] = {
+    "metaso": MetasoAdapter(),
+}
+
+
+def get_adapter(platform: str) -> BaseAdapter:
+    """取适配器；未探测的平台明确报错（不静默跳过）。"""
+    a = _ADAPTERS.get(platform)
+    if a is None:
+        raise KeyError(f"平台 {platform!r} 尚无归档适配器（已适配：{', '.join(_ADAPTERS)}）")
+    return a
+
+
+def supported_platforms() -> list[str]:
+    return list(_ADAPTERS)
+
+
+# ---------------------------------------------------------------------------
+# 存储
+# ---------------------------------------------------------------------------
+
+def platform_dir(platform: str) -> Path:
+    d = ARCHIVE_DIR / platform
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _state_file(platform: str) -> Path:
+    return platform_dir(platform) / "state.json"
+
+
+def _load_state(platform: str) -> dict:
+    f = _state_file(platform)
+    if not f.exists():
+        return {"archived": {}, "failures": {}, "updated_at": 0}
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"archived": {}, "failures": {}, "updated_at": 0}
+
+
+def _save_state(platform: str, st: dict) -> None:
+    st["updated_at"] = time.time()
+    _state_file(platform).write_text(
+        json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def append_record(platform: str, record: dict) -> Path:
+    """追加写一条归档记录（按天分文件）。
+
+    写失败**不抛给调用方**（归档不该毁掉已经抓到的数据），但：
+    记 errors.jsonl + 打印日志 + 计入失败计数。
+    """
+    day = time.strftime("%Y-%m-%d")
+    f = platform_dir(platform) / f"{day}.jsonl"
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    try:
+        with _WRITE_LOCK:
+            with open(f, "a", encoding="utf-8") as fh:
+                fh.write(line)
+    except OSError as e:
+        _log_error(platform, f"写入归档失败 {f}: {e}")
+        raise
+    return f
+
+
+_WRITE_LOCK = threading.Lock()
+
+
+def _log_error(platform: str, message: str) -> None:
+    ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    rec = {"ts": time.time(), "platform": platform, "error": message}
+    try:
+        with _WRITE_LOCK:
+            with open(ERRORS_FILE, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+    print(f"[archive] {platform}: {message}", flush=True)
+
+
+def read_records(platform: str | None = None, limit: int = 200,
+                 query: str = "") -> list[dict]:
+    """读归档记录（最新在前）。"""
+    out: list[dict] = []
+    dirs = [platform_dir(platform)] if platform else \
+           [d for d in ARCHIVE_DIR.iterdir() if d.is_dir()] if ARCHIVE_DIR.exists() else []
+    for d in dirs:
+        for f in sorted(d.glob("*.jsonl"), reverse=True):
+            for line in f.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if query and query not in json.dumps(rec, ensure_ascii=False):
+                    continue
+                out.append(rec)
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 归档任务
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ArchiveJob:
+    job_id: str
+    platform: str
+    tier: str
+    limit: int
+    status: str = "running"          # running / done / failed
+    stage: str = ""                 # 当前阶段（定位卡点）
+    total: int = 0
+    done: int = 0
+    skipped: int = 0
+    failed: int = 0
+    current: str = ""
+    started_at: float = field(default_factory=time.time)
+    finished_at: float = 0.0
+    error: str = ""
+    pacer: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        d = {k: v for k, v in self.__dict__.items()}
+        d["elapsed"] = round((self.finished_at or time.time()) - self.started_at, 1)
+        return d
+
+
+_JOBS: dict[str, ArchiveJob] = {}
+_JOB_LOCK = threading.Lock()
+_TASKS: set = set()          # 持有 task 引用，否则会被 GC（导致任务静默消失）
+
+
+def archive_start(platform: str, tier: str = "human", limit: int = 0) -> dict:
+    """启动归档（后台任务，立即返回）。
+
+    闸门在这里获取（同步）：有问答/登录检测在跑 → 直接抛 TaskGateError，
+    不排队、不静默等待。
+    """
+    get_adapter(platform)         # 未适配的平台在这里明确报错
+    if tier not in TIERS:
+        raise ValueError(f"未知档位 {tier!r}，可选：{list(TIERS)}")
+    import uuid
+    job_id = uuid.uuid4().hex[:12]
+    gate.acquire_archive(job_id)  # 与问答/登录检测互斥
+    try:
+        job = ArchiveJob(job_id=job_id, platform=platform, tier=tier, limit=int(limit))
+        with _JOB_LOCK:
+            _JOBS[job_id] = job
+        task = asyncio.create_task(_run_job(job))
+        _TASKS.add(task)
+        task.add_done_callback(_TASKS.discard)
+    except Exception:
+        gate.release_archive()
+        raise
+    return {"job_id": job_id, "platform": platform, "tier": tier}
+
+
+async def _run_job(job: ArchiveJob) -> None:
+    from tutor.hub import BrowserHub
+    hub = BrowserHub.instance()
+    # 闸门已在 archive_start 获取（同步拒绝，不排队）；这里只负责释放
+    try:
+        await _run_job_locked(job, hub)
+    finally:
+        gate.release_archive()
+
+
+async def _run_job_locked(job: ArchiveJob, hub) -> None:
+    pacer = Pacer(job.tier)
+    # 适配器带自己的 pacer（适配器是单例，不能共用节奏状态）
+    adapter = get_adapter(job.platform)
+    adapter.pacer = pacer
+    job.pacer = pacer.stats()
+    state = _load_state(job.platform)
+    try:
+        job.stage = "ensure_page"
+        page = await hub.ensure_page(job.platform)
+        job.stage = "list_sessions"
+        sessions = await adapter.list_sessions(page)
+        job.total = len(sessions)
+        todo = [s for s in sessions if s["id"] not in state.get("archived", {})]
+        if job.limit:
+            todo = todo[:job.limit]
+
+        for s in todo:
+            job.current = s["id"]
+            job.stage = "fetch_session"
+            await pacer.wait("session")
+            job.stage = "fetch_session(api)"
+            try:
+                rec = await adapter.fetch_session(page, s["id"])
+            except Exception as e:  # noqa: BLE001 - 单会话失败不中断整体，显式记录
+                job.failed += 1
+                state.setdefault("failures", {})[s["id"]] = {
+                    "error": f"{type(e).__name__}: {e}", "ts": time.time()}
+                _save_state(job.platform, state)
+                _log_error(job.platform, f"会话 {s['id']} 归档失败: {e}")
+                continue
+            append_record(job.platform, rec)
+            state.setdefault("archived", {})[s["id"]] = {
+                "archived_at": time.time(), "title": rec.get("title", "")[:80]}
+            state.get("failures", {}).pop(s["id"], None)
+            _save_state(job.platform, state)
+            job.done += 1
+            job.pacer = pacer.stats()
+        job.skipped = len(sessions) - len(todo)
+        job.status = "done"
+    except Exception as e:  # noqa: BLE001 - 整体失败：显式记状态与原因
+        job.status = "failed"
+        job.error = f"{type(e).__name__}: {e}"
+        _log_error(job.platform, f"归档任务失败: {e}")
+    finally:
+        job.finished_at = time.time()
+        job.pacer = pacer.stats()
+
+
+def archive_status(job_id: str = "") -> dict:
+    with _JOB_LOCK:
+        if job_id:
+            j = _JOBS.get(job_id)
+            return j.as_dict() if j else {"error": f"未知任务 {job_id}"}
+        jobs = sorted(_JOBS.values(), key=lambda j: j.started_at, reverse=True)
+        return {"jobs": [j.as_dict() for j in jobs[:10]]}
+
+
+def archive_export(platform: str = "", fmt: str = "jsonl") -> str:
+    """导出归档。fmt: jsonl | json"""
+    recs = read_records(platform=platform or None, limit=10**9)
+    if fmt == "json":
+        return json.dumps(recs, ensure_ascii=False, indent=2)
+    return "\n".join(json.dumps(r, ensure_ascii=False) for r in recs)

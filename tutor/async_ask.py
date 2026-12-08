@@ -19,6 +19,7 @@ from tutor.drivers import get_driver
 from tutor.config import get_headless, get_interval, get_provider
 from tutor.hub import BrowserHub
 from tutor.scheduler import scheduler
+from tutor.task_gate import gate
 
 # 限速：**按平台**（不同平台 = 不同账号，风控独立）。
 # 全局限速会让不同平台互相拖累：A 睡限速时 B 拿不到锁，
@@ -73,63 +74,68 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
     hub = BrowserHub.instance()
     await hub.start()
 
-    # 平台锁：同域名严禁并发，跨域名不互斥
-    page = None
-    async with hub.lock(platform):
-        try:
-            await _rate_limit_async(platform)
-            provider = get_provider(platform)
-            page = await hub.ensure_page(platform)
+    # 全局任务闸门：问答与归档/登录检测互斥（禁止两个一起用）
+    gate.acquire_chat()
+    try:
+        page = None
+        async with hub.lock(platform):
+            try:
+                await _rate_limit_async(platform)
+                provider = get_provider(platform)
+                page = await hub.ensure_page(platform)
 
-            drv = get_driver(platform)(page, provider, headless=get_headless())
-            # 持久化池：token → (平台, 模式, 会话)
-            entry = sessions.pool.get(consumer) or {}
-            cid = entry.get("cid") or ""
-            if entry.get("url"):
-                await drv.goto_session(entry["url"])
-            elif cid:
-                await drv.resume(cid)
-            else:
-                await _open_ready_async(page, provider)
-                await drv.new_chat()
+                drv = get_driver(platform)(page, provider, headless=get_headless())
+                # 持久化池：token → (平台, 模式, 会话)
+                entry = sessions.pool.get(consumer) or {}
+                cid = entry.get("cid") or ""
+                if entry.get("url"):
+                    await drv.goto_session(entry["url"])
+                elif cid:
+                    await drv.resume(cid)
+                else:
+                    await _open_ready_async(page, provider)
+                    await drv.new_chat()
 
-            # 提问前检查登录态：掉登录就明确报错，不静默等到超时
-            if not await drv.check_logged_in():
-                raise LoginExpiredError(
-                    f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），"
-                    f"请在管理台重新登录后再试")
+                # 提问前检查登录态：掉登录就明确报错，不静默等到超时
+                if not await drv.check_logged_in():
+                    raise LoginExpiredError(
+                        f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），"
+                        f"请在管理台重新登录后再试")
 
-            await drv.set_model(model)
-            # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
-            await drv.send(prompt)
-            answer = await drv.wait_answer(prompt, timeout=timeout)
-            # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做，
-            # 一个 session 一个 session 从头抓到尾，连带搜索记录）。
-            result_cid = cid or await drv.current_cid()
-            result_url = page.url
+                await drv.set_model(model)
+                # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
+                await drv.send(prompt)
+                answer = await drv.wait_answer(prompt, timeout=timeout)
+                # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做，
+                # 一个 session 一个 session 从头抓到尾，连带搜索记录）。
+                result_cid = cid or await drv.current_cid()
+                result_url = page.url
 
-            scheduler.commit(platform)
-            if result_cid:
-                # 平台/模式保持握手时的绑定（传空 = 不改）
-                sessions.pool.bind(consumer, platform, model,
-                                   result_cid, result_url, count=False)
-            sysapi.notify(platform, True)
-            # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
-            tasks.record_call(platform, consumer, prompt, answer, ok=True,
-                              model=model,
-                              duration_ms=int((time.time() - t0) * 1000))
-            return {"answer": answer, "conversation_id": result_cid,
-                    "platform": platform, "model": model}
-        except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
-            scheduler.on_error(platform)
-            sysapi.notify(platform, False)
-            # 环境修复（非兜底）：本次照常报错，但把 page 标记不健康，
-            # 下次请求前重建——不让下一次复用可能僵死的 page。
-            hub.mark_unhealthy(platform)
-            # 失败也算输入：上游确实被问了，输出为 0
-            tasks.record_call(platform, consumer, prompt, "", ok=False,
-                              model=model,
-                              duration_ms=int((time.time() - t0) * 1000),
-                              error=f"{type(exc).__name__}: {exc}",
-                              url=getattr(page, 'url', '') if page is not None else '')
-            raise
+                scheduler.commit(platform)
+                if result_cid:
+                    # 平台/模式保持握手时的绑定（传空 = 不改）
+                    sessions.pool.bind(consumer, platform, model,
+                                       result_cid, result_url, count=False)
+                sysapi.notify(platform, True)
+                # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
+                tasks.record_call(platform, consumer, prompt, answer, ok=True,
+                                  model=model,
+                                  duration_ms=int((time.time() - t0) * 1000))
+                return {"answer": answer, "conversation_id": result_cid,
+                        "platform": platform, "model": model}
+            except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
+                scheduler.on_error(platform)
+                sysapi.notify(platform, False)
+                # 环境修复（非兜底）：本次照常报错，但把 page 标记不健康，
+                # 下次请求前重建——不让下一次复用可能僵死的 page。
+                hub.mark_unhealthy(platform)
+                # 失败也算输入：上游确实被问了，输出为 0
+                tasks.record_call(platform, consumer, prompt, "", ok=False,
+                                  model=model,
+                                  duration_ms=int((time.time() - t0) * 1000),
+                                  error=f"{type(exc).__name__}: {exc}",
+                                  url=getattr(page, 'url', '') if page is not None else '')
+                raise
+    finally:
+        gate.release_chat()
+

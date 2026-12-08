@@ -67,7 +67,11 @@ class BrowserHub:
         self._op_lock_obj: asyncio.Lock | None = None  # 惰性（避免跨循环绑定）
 
     def _op_lock(self) -> asyncio.Lock:
-        """启动/建页/关闭的串行锁（防并发竞态：两个请求同时 launch）。"""
+        """启动/建页/关闭的串行锁（防并发竞态：两个请求同时 launch）。
+
+        ⚠️ 不可重入（asyncio 没有 RLock）：持锁时**不得**再调会取锁的方法。
+        因此有锁内版 _start_locked() / _ensure_page_locked()，外部调用才取锁。
+        """
         if self._op_lock_obj is None:
             self._op_lock_obj = asyncio.Lock()
         return self._op_lock_obj
@@ -89,15 +93,19 @@ class BrowserHub:
     async def start(self) -> None:
         """启动常驻浏览器；enabled 平台各建一个 page（串行化防竞态）。"""
         async with self._op_lock():
-            if self._alive():
-                return
-            await self._launch()
-            # enabled 平台才启动 page（用户确认：默认不全部启用）
-            for key in enabled_platforms():
-                try:
-                    await self._ensure_page_locked(key)
-                except Exception as exc:  # noqa: BLE001 - 单平台失败不阻断
-                    print(f"[hub] 启动 {key} page 失败: {str(exc)[:100]}")
+            await self._start_locked()
+
+    async def _start_locked(self) -> None:
+        """锁内版启动（调用方已持锁）。"""
+        if self._alive():
+            return
+        await self._launch()
+        # enabled 平台才启动 page（用户确认：默认不全部启用）
+        for key in enabled_platforms():
+            try:
+                await self._ensure_page_locked(key)
+            except Exception as exc:  # noqa: BLE001 - 单平台失败不阻断
+                print(f"[hub] 启动 {key} page 失败: {str(exc)[:100]}")
 
     async def _launch(self) -> None:
         self._pw = await async_playwright().start()
@@ -121,13 +129,10 @@ class BrowserHub:
                 args=BROWSER_ARGS,
             )
         await self._context.add_init_script(STEALTH)
-        # launch_persistent_context 自带一个初始 about:blank 页，关掉不留空页
-        for _pg in list(self._context.pages):
-            if _pg.url == "about:blank":
-                try:
-                    await _pg.close()
-                except Exception:  # noqa: BLE001
-                    pass
+        # ⚠️ 不关掉 launch_persistent_context 自带的初始 about:blank 页：
+        # persistent context 里关掉最后一页 = 浏览器直接退出，
+        # 后续 new_page 报 "Failed to open a new tab"（实测竞态性抽风）。
+        # 初始页由 _ensure_page_locked 复用为第一个平台的页面。
 
     async def ensure_page(self, key: str) -> Page:
         """为平台建/复用 page。标记为不健康的平台先关旧页重建（失败恢复）。"""
@@ -140,6 +145,9 @@ class BrowserHub:
                         await old.close()
                     except Exception:  # noqa: BLE001
                         pass
+            # 浏览器没起来就先起（在锁内调锁内版，否则 asyncio.Lock 非重入会死锁）
+            if self._context is None or not self._alive():
+                await self._start_locked()
             return await self._ensure_page_locked(key)
 
     def mark_unhealthy(self, key: str) -> None:
@@ -163,8 +171,17 @@ class BrowserHub:
             except Exception:  # noqa: BLE001 - 导航失败则重建
                 pass
         if self._context is None or not self._alive():
-            await self.start()
-        page = await self._context.new_page()
+            # 调用方（ensure_page）已保证浏览器就绪；这里不再取锁（防死锁）
+            raise RuntimeError(f"浏览器未启动，无法建 {key} 的 page")
+        # 第一个平台复用 launch 时的初始页（不新建，否则可能关掉最后一页导致浏览器退出）
+        page = None
+        if not self._pages:
+            for pg in list(self._context.pages):
+                if not pg.is_closed() and pg.url == "about:blank":
+                    page = pg
+                    break
+        if page is None:
+            page = await self._context.new_page()
         self._pages[key] = page
         # 窗口持续性移出屏幕（一次性，不切来切去）：
         # CDP left 坐标不依赖 windowState=minimized，bring_to_front 不会拉回；

@@ -10,17 +10,38 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 from urllib.parse import urlparse
 
 from tutor.browser import BrowserSession
+from tutor.task_gate import gate
 from tutor.config import DATA_DIR, load_providers
 
 DEFAULT_EXPORT = DATA_DIR / "login_state_export.json"
+
+def _inspect_gate(fn):
+    """Cookie 操作走全局闸门（inspect 类）。
+
+    原因：BrowserSession 会**另起一个 Chrome 进程**打开同一个 profile 目录，
+    而 hub 的常驻浏览器正占着它 —— 两个 Chrome 抢同一 profile 会互杀
+    （实测 TargetClosedError）。闸门保证同一时间只有一类任务在跑。
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        gate.acquire_inspect()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            gate.release_inspect()
+    return wrapper
+
+
 STATE_DIR = DATA_DIR / "state"  # per-platform 导出目录
 
 
+@_inspect_gate
 def export_state(path: str = "") -> str:
     """导出当前会话登录态为 JSON（storage_state 格式），返回路径。"""
     path = path or str(DEFAULT_EXPORT)
@@ -30,6 +51,7 @@ def export_state(path: str = "") -> str:
     return path
 
 
+@_inspect_gate
 def import_state(path: str) -> int:
     """从导出的 JSON 注入登录态（add_cookies），返回注入 cookie 数。"""
     data = json.loads(open(path, encoding="utf-8").read())
@@ -41,6 +63,7 @@ def import_state(path: str) -> int:
     return len(cookies)
 
 
+@_inspect_gate
 def get_cookies(domain: str = "") -> list[dict]:
     """读取当前会话明文 cookie（可按域名过滤）。"""
     bs = BrowserSession()
@@ -67,6 +90,7 @@ def _match(cdomain: str, host: str) -> bool:
     return c == h or c.endswith('.' + h) or h.endswith('.' + c)
 
 
+@_inspect_gate
 def platform_cookie_map() -> dict[str, dict]:
     """按平台归类当前 cookie。返回 {key: {platform, cookies, domains}}。
 
@@ -109,6 +133,7 @@ def _cookie_path(key: str) -> str:
     return str(STATE_DIR / f"{key}.json")
 
 
+@_inspect_gate
 def export_platform(key: str) -> dict:
     """导出单个平台的登录态（storage_state 格式），返回 {path, count}。"""
     providers = load_providers()
@@ -122,6 +147,7 @@ def export_platform(key: str) -> dict:
     return {"ok": True, "path": path, "count": len(own), "host": host}
 
 
+@_inspect_gate
 def import_platform(key: str) -> int:
     """从 per-platform 导出文件注入登录态，返回注入 cookie 数。"""
     path = _cookie_path(key)
@@ -136,6 +162,7 @@ def import_platform(key: str) -> int:
     return len(cs)
 
 
+@_inspect_gate
 def delete_cookie(key: str, name: str, domain: str) -> bool:
     """删除平台下某个 cookie。"""
     bs = BrowserSession()
@@ -144,6 +171,7 @@ def delete_cookie(key: str, name: str, domain: str) -> bool:
     return True
 
 
+@_inspect_gate
 def add_cookie(key: str, name: str, value: str, domain: str, path: str = "/") -> bool:
     """手动加一个 cookie。"""
     bs = BrowserSession()
@@ -188,6 +216,7 @@ def _platform_cookies(ctx, key: str) -> list[dict]:
     return [c for c in ctx.cookies() if _match(c.get("domain", ""), host)]
 
 
+@_inspect_gate
 def vault_save(key: str, name: str) -> dict:
     """把当前浏览器里该平台的 cookie 存成命名快照。"""
     load_providers()[key]  # key 校验
@@ -216,6 +245,7 @@ def vault_list(key: str) -> dict:
     return {"ok": True, "key": key, "vaults": items}
 
 
+@_inspect_gate
 def vault_switch(key: str, name: str) -> dict:
     """替换式切换：删光当前该平台 cookie → 导入快照。不动其他平台。"""
     load_providers()[key]

@@ -104,6 +104,14 @@ export interface Session {
   created_at?: number
 }
 
+/** 全局任务闸门：同一时间只允许一类任务（问答 / 归档 / 登录检测） */
+export interface GateStatus {
+  busy: 'idle' | 'chat' | 'archive' | 'inspect'
+  chat_active: number
+  archive_job: string
+  inspect_active: boolean
+}
+
 export interface SchedulerStatus {
   cooling: Record<string, { remain: number; name: string }>
   sessions: number
@@ -209,6 +217,7 @@ export const api = {
   sessionDelete: (consumer: string) =>
     j<{ ok: boolean }>('/api/sessions/delete', json({ consumer })),
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
+  gateStatus: () => j<GateStatus>('/api/gate/status'),
   tasks: () => j<TaskLog[]>('/api/tasks'),
   usage: () => j<UsageStats>('/api/usage'),
   // 细颗粒度：per-platform 登录态
