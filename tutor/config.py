@@ -14,8 +14,12 @@ from pathlib import Path
 ROOT: Path = Path(__file__).resolve().parent.parent
 # 数据/平台文件路径可用环境变量覆盖（测试搭 mock 网站时用隔离目录，不碰真实数据）
 DATA_DIR: Path = Path(os.environ.get("FREELLM_DATA_DIR", ROOT / "data"))
-PROFILES_DIR: Path = DATA_DIR / "profiles"
+PROFILES_DIR: Path = Path(
+    os.environ.get("FREELLM_PROFILES_DIR", DATA_DIR / "profiles")
+)
 LOGS_DIR: Path = DATA_DIR / "logs"
+# profile 根目录可配置（默认 data/profiles）：种子 <browser>/ + 工作副本 <browser>_work/。
+# 缓存不再软链到项目外（那套绝对路径软链改名后全断，已废弃），由 Chrome 在工作副本正常存。
 PLATFORM_DATA: Path = Path(
     os.environ.get("FREELLM_PLATFORM_DATA", ROOT / "tutor_platforms_data.json")
 )
@@ -407,16 +411,6 @@ def get_ip_whitelist() -> list[str]:
 def set_ip_whitelist(v: str) -> None:
     s = _settings(); s["ip_whitelist"] = str(v); _save_settings(s)
 
-
-def get_flags() -> dict:
-    """功能开关。思考区/搜索结果嗅探已移出主功能（归档功能另做），
-    失败截图从未实现——当前无任何功能开关，故返回空 dict。"""
-    return {}
-
-
-def set_flags(d: dict) -> None:
-    """当前无可用功能开关；传入的键一律忽略（不写死配置）。"""
-    return None
 
 
 def profile_dir() -> str:

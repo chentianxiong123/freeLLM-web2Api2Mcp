@@ -71,8 +71,6 @@ from tutor.config import (
     set_password,
     get_ip_whitelist,
     set_ip_whitelist,
-    get_flags,
-    set_flags,
     load_providers,
 )
 
@@ -205,7 +203,6 @@ class SettingsReq(BaseModel):
     language: str = ""
     password: str | None = None
     ip_whitelist: str | None = None
-    flags: dict | None = None
     headless: bool | None = None
 
 
@@ -556,7 +553,6 @@ def api_settings() -> dict:
         "language": get_language(),
         "password_set": bool(get_password()),  # 不回传明文，只回传是否已设置
         "ip_whitelist": ",".join(get_ip_whitelist()),
-        "flags": get_flags(),
     }
 
 
@@ -590,18 +586,7 @@ def api_set_settings(req: SettingsReq) -> dict:
         set_password(req.password)
     if req.ip_whitelist is not None:
         set_ip_whitelist(req.ip_whitelist)
-    if req.flags is not None:
-        set_flags(req.flags)
     return api_settings()
-
-
-@app.get("/api/services")
-def api_services() -> dict:
-    """已废弃：服务池机制整体删除（握手时直接选上游）。
-
-    保留这个端点只为让旧前端不 404 —— 一律返回空结构。
-    """
-    return {}
 
 
 @app.post("/api/state/export")

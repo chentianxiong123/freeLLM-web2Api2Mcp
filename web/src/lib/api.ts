@@ -251,7 +251,6 @@ export const api = {
   settings: () => j<Settings>('/api/settings'),
   login: (password: string) => j<{ ok: boolean }>('/api/login', json({ password })),
   setSettings: (s: Partial<Settings>) => j<Settings>('/api/settings', json(s)),
-  services: () => j<Record<string, never>>('/api/services'),
   /** 某平台支持的模式（模型） */
   platformModels: (key: string) => j<PlatformModels>(`/api/platforms/${key}/models`),
   /** 保存某平台支持的模式（模型） */

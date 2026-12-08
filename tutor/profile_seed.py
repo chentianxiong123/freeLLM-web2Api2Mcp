@@ -26,6 +26,18 @@ from tutor.platform import IS_WINDOWS
 # 登录态三件套（+ Cookies 的 journal/wal —— SQLite 写入可能用它们）
 _LOGIN_FILES = ("Cookies", "Cookies-journal", "Cookies-wal", "Cookies-shm")
 _LOGIN_DIRS = ("Local Storage", "IndexedDB")
+# 缓存/垃圾类目录：**不再软链**，由 Chrome 在工作副本里自己建，关掉随副本一起删。
+# （曾把它们软链到项目外省空间，但用的是绝对路径 → 项目改名后全断链，Chrome 写缓存失败。
+#   废弃那套，改成正常存储，简单稳健。种子里的这类残留目录/断链在 prepare_work 时清掉。）
+_CACHE_DIRS = (
+    "Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache",
+    "ShaderCache", "GraphiteDawnCache", "OptimizationHints", "hyphen-data",
+    "WidevineCdm", "Safe Browsing", "CertificateRevocation", "PKIMetadata",
+    "ActorSafetyLists", "ZxcvbnData", "WasmTtsEngine", "segmentation_platform",
+    "optimization_guide_model_store", "Network Action Predictor", "shared_proto_db",
+    "Subresource Filter", "Dictionaries", "BrowserMetrics", "Sessions",
+    "File System", "Favicons",
+)
 
 
 def seed_dir() -> Path:
@@ -64,6 +76,33 @@ def _link(src: Path, dst: Path) -> None:
         src.symlink_to(dst)
 
 
+def _clean_seed(seed: Path) -> None:
+    """种子自愈：删掉缓存类残留（含历史遗留的断链），只留登录态真身。
+
+    缓存改由 Chrome 在工作副本里正常存储，种子里不该再有它们。
+    旧的软链（指向项目外的绝对路径，改名后已断）在这里一并清除。
+    """
+    if IS_WINDOWS:
+        return
+    # 断链一律删（不管是不是缓存类）
+    for p in list(seed.rglob("*")):
+        if p.is_symlink() and not p.exists():
+            try:
+                p.unlink()
+            except OSError:
+                pass
+    # 已知缓存类目录：删（种子不存缓存）
+    for name in _CACHE_DIRS:
+        for p in (seed / name, seed / "Default" / name):
+            if p.is_symlink():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+            elif p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+
+
 def prepare_work() -> str:
     """复制种子 → 工作副本，三件套软链回种子。幂等：已 prepared 就跳过。
 
@@ -77,15 +116,21 @@ def prepare_work() -> str:
         # 完全不管 profile：种子就是工作目录，不软链、不删副本
         seed.mkdir(parents=True, exist_ok=True)
         return str(seed)
-    # 严格幂等：三件套必须全部是「有效 symlink」才算已 prepared。
-    # 只查 Cookies 不够——Chrome 可能把某个 symlink 替换成真实目录（实测 GPUCache 会），
-    # 那时必须重建，否则登录态写在副本里，discard 就丢了。
-    links = [work / "Default" / n for n in (*_LOGIN_FILES, *_LOGIN_DIRS)]
-    if work.exists() and all(p.is_symlink() and p.exists() for p in links):
-        return str(work)  # 全部有效，幂等跳过
 
+    # 种子自愈：清掉缓存类残留 + 断链，种子只留登录态真身
+    _clean_seed(seed)
+
+    # 工作副本有断链（历史遗留）就整体重建，堵住“被断链骗过”的洞
     if work.exists():
-        shutil.rmtree(work)  # 缺链接/残留/损坏，整个重建（不兜底修补，保证一致性）
+        broken = [p for p in work.rglob("*") if p.is_symlink() and not p.exists()]
+        if broken:
+            shutil.rmtree(work)  # 有断链，整个重建
+        else:
+            links = [work / "Default" / n for n in (*_LOGIN_FILES, *_LOGIN_DIRS)]
+            if all(p.is_symlink() and p.exists() for p in links):
+                return str(work)  # 全部有效，幂等跳过
+            shutil.rmtree(work)
+
     shutil.copytree(seed, work, symlinks=True,
                     ignore=shutil.ignore_patterns("Singleton*"))
 
