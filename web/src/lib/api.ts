@@ -177,6 +177,7 @@ export interface BrowserStatus {
   browser: string
   headless: boolean
   pages: { key: string; url: string; closed: boolean }[]
+  aux_pages: { key: string; url: string; closed: boolean }[]
 }
 
 export interface SchedulerStatus {

@@ -15,17 +15,20 @@
 
 from __future__ import annotations
 
-from core import ask as _ask
 from core.browser import notify_captcha, notify_done
 
 
 def check_login(platform: str) -> bool:
     """登录检测（系统层统一：调平台实现 + 纠错 state + 未登录通知）。
 
-    平台差异走数据配置 `logged_in_selector`（DOM）/cookie，这里不感知。
+    改走 hub（复用常驻浏览器 + 独立辅助页），不再起同步 BrowserSession。
+    ⚠️ 同步桥接：仅限**无运行中 event loop** 的调用（脚本/测试）。
+    若已在 async 上下文，直接 await BrowserHub.instance().check_login()。
     """
+    import asyncio
+    from core.hub import BrowserHub
     try:
-        r = _ask.check_login(platform)
+        r = asyncio.run(BrowserHub.instance().check_login(platform))
         return bool(r.get("logged_in"))
     except Exception:  # noqa: BLE001 - 检测失败视为未登录
         return False

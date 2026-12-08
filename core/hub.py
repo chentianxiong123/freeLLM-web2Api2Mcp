@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from playwright.async_api import BrowserContext, Page, async_playwright
 
 from core.browser import BROWSER_ARGS, STEALTH, channel
+from core.async_driver import AsyncWebDriver
 from core.config import (
     DATA_DIR,
     get_browser,
@@ -63,6 +64,10 @@ class BrowserHub:
         self._browser = None
         self._cdp = False
         self._pages: dict[str, Page] = {}
+        # 辅助页池：归档 / 登录检测用，与提问页 _pages 隔离。
+        # 键 slot = "archive:<key>" / "login:<key>"。不隔离的话，归档/检测一导航
+        # 会把提问页导走（闸门只保证不同时跑，跑完提问页已被破坏）。
+        self._aux_pages: dict[str, Page] = {}
         self._unhealthy: set[str] = set()  # 失败过的平台：下次建页前重建
         self._locks: dict[str, asyncio.Lock] = {}
         self._op_lock_obj: asyncio.Lock | None = None  # 惰性（避免跨循环绑定）
@@ -158,12 +163,19 @@ class BrowserHub:
         """
         running = False
         pages = []
+        aux_pages = []
         try:
             running = self._alive() and self._context is not None
             if running:
                 for key, pg in self._pages.items():
                     pages.append({
                         "key": key,
+                        "url": pg.url,
+                        "closed": pg.is_closed(),
+                    })
+                for slot, pg in self._aux_pages.items():
+                    aux_pages.append({
+                        "key": slot,
                         "url": pg.url,
                         "closed": pg.is_closed(),
                     })
@@ -175,6 +187,7 @@ class BrowserHub:
             "browser": get_browser(),
             "headless": get_headless(),
             "pages": pages,
+            "aux_pages": aux_pages,
         }
 
     def mark_unhealthy(self, key: str) -> None:
@@ -210,19 +223,8 @@ class BrowserHub:
         if page is None:
             page = await self._context.new_page()
         self._pages[key] = page
-        # 窗口持续性移出屏幕（一次性，不切来切去）：
-        # CDP left 坐标不依赖 windowState=minimized，bring_to_front 不会拉回；
-        # 有头真 GPU/UA 保持不变（指纹最真）。
-        try:
-            cdp = await self._context.new_cdp_session(page)
-            win = await cdp.send("Browser.getWindowForTarget")
-            await cdp.send("Browser.setWindowBounds", {
-                "windowId": win["windowId"],
-                "bounds": {"left": 99999, "top": 0},
-            })
-            await cdp.detach()
-        except Exception:  # noqa: BLE001 - 隐藏失败不阻断
-            pass
+        # 窗口持续性移出屏幕（一次性，不切来切去）：指纹不变
+        await self._hide_window_locked(page)
         try:
             await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
         except Exception:  # noqa: BLE001 - 导航失败不阻断（登录页/网络异常）
@@ -234,6 +236,75 @@ class BrowserHub:
         if key not in self._locks:
             self._locks[key] = asyncio.Lock()
         return self._locks[key]
+
+    # -- 辅助页池（归档 / 登录检测）--------------------------------------
+
+    async def ensure_aux_page(self, slot: str, url: str) -> Page:
+        """取/建辅助页（独立于提问页），并导航到 url。
+
+        slot 如 "archive:metaso" / "login:deepseek"。辅助页与提问页完全隔离：
+        归档/检测导航不会破坏提问页。调用方需已通过闸门保证不与提问并发。
+        """
+        async with self._op_lock():
+            if self._context is None or not self._alive():
+                await self._start_locked()
+            return await self._ensure_aux_page_locked(slot, url)
+
+    async def _ensure_aux_page_locked(self, slot: str, url: str) -> Page:
+        # 复用已存在的辅助页
+        if slot in self._aux_pages and not self._aux_pages[slot].is_closed():
+            page = self._aux_pages[slot]
+            try:
+                await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                return page
+            except Exception:  # noqa: BLE001 - 导航失败则重建
+                pass
+        # 新建辅助页（不复用初始 about:blank——那是要留给第一个提问页的）
+        if self._context is None or not self._alive():
+            raise RuntimeError(f"浏览器未启动，无法建辅助页 {slot}")
+        page = await self._context.new_page()
+        self._aux_pages[slot] = page
+        await self._hide_window_locked(page)
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        except Exception:  # noqa: BLE001 - 导航失败不阻断
+            pass
+        return page
+
+    async def _hide_window_locked(self, page: Page) -> None:
+        """把窗口移出屏幕（一次性，指纹不变）。失败不阻断。"""
+        try:
+            cdp = await self._context.new_cdp_session(page)
+            win = await cdp.send("Browser.getWindowForTarget")
+            await cdp.send("Browser.setWindowBounds", {
+                "windowId": win["windowId"],
+                "bounds": {"left": 99999, "top": 0},
+            })
+            await cdp.detach()
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def check_login(self, key: str) -> dict:
+        """用 hub 的辅助页（login:<key>）检测登录态（异步）。
+
+        不再用同步 BrowserSession（会另起 Chrome 跟 hub 抢 profile）。
+        走闸门由调用方（ask.check_login）负责；这里只管开页 + 看选择器。
+        """
+        provider = get_provider(key)
+        page = await self.ensure_aux_page(f"login:{key}", provider.url)
+        try:
+            await page.wait_for_timeout(2000)
+            drv = AsyncWebDriver(page, provider)
+            logged = await drv.check_logged_in()
+        finally:
+            # 检测完关掉辅助页（登录态靠 symlink 写种子，关页不丢）
+            self._aux_pages.pop(f"login:{key}", None)
+            try:
+                if not page.is_closed():
+                    await page.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return {"key": key, "logged_in": logged, "name": provider.name}
 
     async def open_session(self, url: str) -> dict:
         """新开一个 tab 真正打开会话 URL，并把窗口调回桌面（用户可见）。

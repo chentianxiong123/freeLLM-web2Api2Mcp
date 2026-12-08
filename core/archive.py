@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.config import DATA_DIR
+from core.config import DATA_DIR, get_provider
 from core.task_gate import gate
 
 ARCHIVE_DIR = DATA_DIR / "archive"
@@ -494,7 +494,10 @@ async def _run_job_locked(job: ArchiveJob, hub) -> None:
     state = _load_state(job.platform)
     try:
         job.stage = "ensure_page"
-        page = await hub.ensure_page(job.platform)
+        # 用独立辅助页（archive:<key>），不占提问页 —— 归档导航不会破坏提问页状态。
+        # 闸门已保证归档与提问不同时跑，这里只需隔离页面本身。
+        provider = get_provider(job.platform)
+        page = await hub.ensure_aux_page(f"archive:{job.platform}", provider.url)
         job.stage = "list_sessions"
         sessions = await adapter.list_sessions(page)
         job.total = len(sessions)

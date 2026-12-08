@@ -20,13 +20,14 @@ def test_browser_start():
 
 
 def test_check_login():
-    """打开平台页检测登录态（不要求已登录）。"""
-    from core import ask
+    """打开平台页检测登录态（不要求已登录）。走 hub 辅助页。"""
+    import asyncio
+    from core.hub import BrowserHub
     from core.config import set_headless
 
     set_headless(True)
     try:
-        r = ask.check_login("deepseek")
+        r = asyncio.run(BrowserHub.instance().check_login("deepseek"))
         assert r["key"] == "deepseek"
         assert "logged_in" in r
     finally:
@@ -76,9 +77,17 @@ def test_rate_limit():
 
 
 def test_check_all():
-    """全自动健康检查：遍历所有平台检测登录态（需浏览器）。"""
-    from core import ask
+    """全自动健康检查：遍历所有平台检测登录态（需浏览器）。走 hub。"""
+    import asyncio
+    from core.hub import BrowserHub
 
-    results = ask.check_all()
+    async def run():
+        hub = BrowserHub.instance()
+        results = []
+        for key in __import__("core.config", fromlist=["load_providers"]).load_providers():
+            results.append(await hub.check_login(key))
+        return results
+
+    results = asyncio.run(run())
     assert len(results) == 6
     assert all({"key", "name", "logged_in"} <= set(r) for r in results)

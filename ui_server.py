@@ -707,16 +707,34 @@ def api_login_start(key: str, mode: str = "login") -> dict:
 
 
 @app.post("/api/login/check")
-def api_login_check(key: str) -> dict:
+async def api_login_check(key: str) -> dict:
     """登录态检测（inspect 类任务）。
 
+    改走 hub（复用常驻浏览器 + 独立辅助页 login:<key>），不再起同步
+    BrowserSession 另开 Chrome 抢 profile。必须 async def：与 hub 同 event
+    loop（sync def 会另开 loop，撞 asyncio.Lock 的 loop 绑定）。
     闸门：与问答/归档互斥——同一时间只允许一类任务。冲突时返回 409 + 原因。
     """
-    from core.task_gate import TaskGateError
+    from core.hub import BrowserHub
+    from core.task_gate import TaskGateError, gate
     try:
-        return ask.check_login(key)
+        gate.acquire_inspect()
     except TaskGateError as e:
         raise HTTPException(status_code=409, detail=str(e))
+    try:
+        r = await BrowserHub.instance().check_login(key)
+    except TaskGateError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:  # noqa: BLE001 - 单平台检测失败不 500，返回未登录
+        return {"key": key, "logged_in": False,
+                "name": get_provider(key).name, "error": str(e)[:120]}
+    finally:
+        gate.release_inspect()
+    # 持久化登录态
+    s = ask._state()
+    s["login"][key] = r["logged_in"]
+    ask._save(s)
+    return r
 
 
 @app.post("/api/ask")
@@ -740,9 +758,35 @@ def api_task(tid: str) -> dict:
 
 
 @app.post("/api/check_all")
-def api_check_all() -> dict:
-    """全自动健康检查：遍历所有平台检测登录态。"""
-    results = ask.check_all()
+async def api_check_all() -> dict:
+    """全自动健康检查：遍历所有平台检测登录态（串行，逐个走闸门）。
+
+    改走 hub（同 login/check）。async def 与 hub 同 loop。
+    """
+    from core.hub import BrowserHub
+    from core.task_gate import TaskGateError, gate
+    hub = BrowserHub.instance()
+    results = []
+    for key, p in load_providers().items():
+        try:
+            gate.acquire_inspect()
+        except TaskGateError as e:
+            results.append({"key": key, "name": p.name, "url": p.url,
+                            "logged_in": False, "error": str(e)[:120]})
+            continue
+        try:
+            r = await hub.check_login(key)
+            logged = bool(r.get("logged_in"))
+            s = ask._state()
+            s["login"][key] = logged
+            ask._save(s)
+            results.append({"key": key, "name": p.name, "url": p.url,
+                            "logged_in": logged})
+        except Exception as e:  # noqa: BLE001 - 单平台失败不中断巡检
+            results.append({"key": key, "name": p.name, "url": p.url,
+                            "logged_in": False, "error": str(e)[:120]})
+        finally:
+            gate.release_inspect()
     return {
         "results": results,
         "ok": [r for r in results if r.get("logged_in")],
