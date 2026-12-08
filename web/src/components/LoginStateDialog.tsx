@@ -10,6 +10,7 @@ import {
   KeyRound,
 } from 'lucide-react'
 import { api, type PlatformCookieInfo } from '@/lib/api'
+import { t, useLang } from '@/lib/i18n'
 type VaultInfo = { name: string; count: number; mtime: number }
 import {
   Dialog,
@@ -34,6 +35,7 @@ interface Props {
  * 支持 per-platform 导出/导入（不整包）。
  */
 export default function LoginStateDialog({ open, onOpenChange }: Props) {
+  useLang()
   const [plats, setPlats] = useState<PlatformCookieInfo[]>([])
   const [expanded, setExpanded] = useState<string | null>(null)
   const [addKey, setAddKey] = useState<string | null>(null)
@@ -68,12 +70,12 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
 
   const doExport = async (key: string) => {
     const r = await api.exportPlatform(key)
-    alert(`已导出 ${key}：${r.count} 个 cookie → ${r.path}`)
+    alert(t('login.exported').replace('{key}', key).replace('{count}', String(r.count)).replace('{path}', r.path))
   }
 
   const doImport = async (key: string) => {
     const r = await api.importPlatform(key)
-    alert(r.ok ? `已导入 ${r.count} 个 cookie` : `导入失败: ${r.error}`)
+    alert(r.ok ? t('login.imported').replace('{count}', String(r.count)) : t('login.importFailed') + r.error)
     load()
   }
 
@@ -97,10 +99,10 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <KeyRound className="h-5 w-5" /> 登录态管理
+            <KeyRound className="h-5 w-5" /> {t('login.title')}
           </DialogTitle>
           <DialogDescription>
-            细颗粒度管理：按平台看 cookie 明细，逐个增删，或单平台导出/导入。
+            {t('login.desc')}
           </DialogDescription>
           <Button
             variant="outline"
@@ -109,13 +111,13 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
             onClick={load}
             disabled={busy}
           >
-            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /> 刷新
+            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /> {t('login.refresh')}
           </Button>
         </DialogHeader>
 
         <div className="max-h-[60vh] overflow-y-auto pr-1">
           {plats.length === 0 && !busy && (
-            <div className="py-10 text-center text-sm text-muted-foreground">加载中…</div>
+            <div className="py-10 text-center text-sm text-muted-foreground">{t('login.loading')}</div>
           )}
           {plats.map((p) => {
             const isOpen = expanded === p.platform
@@ -130,13 +132,13 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
                     {p.name}
                   </button>
                   <span className="text-xs text-muted-foreground">{p.host}</span>
-                  <Badge variant={p.count > 0 ? 'success' : 'muted'}>{p.count} cookie</Badge>
+                  <Badge variant={p.count > 0 ? 'success' : 'muted'}>{t('login.cookieCount').replace('{count}', String(p.count))}</Badge>
                   <div className="ml-auto flex gap-1.5">
                     <Button variant="outline" size="sm" className="gap-1" onClick={() => doExport(p.platform)}>
-                      <Download className="h-3.5 w-3.5" /> 导出
+                      <Download className="h-3.5 w-3.5" /> {t('login.export')}
                     </Button>
                     <Button variant="outline" size="sm" className="gap-1" onClick={() => doImport(p.platform)}>
-                      <Upload className="h-3.5 w-3.5" /> 导入
+                      <Upload className="h-3.5 w-3.5" /> {t('login.import')}
                     </Button>
                   </div>
                 </div>
@@ -144,15 +146,15 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
                 {isOpen && (
                   <div className="border-t px-3 pb-3 pt-2">
                     {p.cookies.length === 0 ? (
-                      <div className="py-4 text-center text-xs text-muted-foreground">该平台无 cookie</div>
+                      <div className="py-4 text-center text-xs text-muted-foreground">{t('login.noCookies')}</div>
                     ) : (
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>名称</TableHead>
-                            <TableHead>域</TableHead>
-                            <TableHead>值长度</TableHead>
-                            <TableHead>过期</TableHead>
+                            <TableHead>{t('login.colName')}</TableHead>
+                            <TableHead>{t('login.colDomain')}</TableHead>
+                            <TableHead>{t('login.colValueLen')}</TableHead>
+                            <TableHead>{t('login.colExpires')}</TableHead>
                             <TableHead />
                           </TableRow>
                         </TableHeader>
@@ -165,7 +167,7 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
                               <TableCell className="text-xs text-muted-foreground">
                                 {c.expires && c.expires > 0
                                   ? new Date(c.expires * 1000).toLocaleDateString()
-                                  : '会话'}
+                                  : t('login.session')}
                               </TableCell>
                               <TableCell>
                                 <Button
@@ -194,30 +196,30 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
                           setD(p.host)
                         }}
                       >
-                        <Plus className="h-3.5 w-3.5" /> 添加 cookie
+                        <Plus className="h-3.5 w-3.5" /> {t('login.addCookieBtn')}
                       </Button>
                     ) : (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <Input
                           className="h-8 w-[130px]"
-                          placeholder="名称"
+                          placeholder={t('login.phName')}
                           value={n}
                           onChange={(e) => setN(e.target.value)}
                         />
                         <Input
                           className="h-8 w-[130px]"
-                          placeholder="值"
+                          placeholder={t('login.phValue')}
                           value={v}
                           onChange={(e) => setV(e.target.value)}
                         />
                         <Input
                           className="h-8 w-[150px]"
-                          placeholder="域"
+                          placeholder={t('login.phDomain')}
                           value={d}
                           onChange={(e) => setD(e.target.value)}
                         />
                         <Button size="sm" className="h-8" onClick={doAdd}>
-                          保存
+                          {t('login.save')}
                         </Button>
                         <Button
                           variant="ghost"
@@ -225,7 +227,7 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
                           className="h-8"
                           onClick={() => setAddKey(null)}
                         >
-                          取消
+                          {t('login.cancel')}
                         </Button>
                       </div>
                     )}
@@ -239,11 +241,10 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
         {/* Cookie 保险箱：单平台多账号命名快照 + 替换式切换 */}
         <div className="mt-6 rounded-lg border p-4">
           <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold">
-            <KeyRound className="h-4 w-4" /> Cookie 保险箱（单平台多账号切换）
+            <KeyRound className="h-4 w-4" /> {t('login.vaultTitle')}
           </h3>
           <p className="mb-3 text-xs text-muted-foreground">
-            切出 = 把当前该平台的登录态存成命名快照；切入 = 删光该平台旧 cookie 再导入快照（替换，不叠加），
-            不影响其他平台。切入后需刷新页面或重新握手才生效。
+            {t('login.vaultHint')}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -251,36 +252,36 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
               value={vaultKey}
               onChange={(e) => { setVaultKey(e.target.value); loadVaults(e.target.value) }}
             >
-              <option value="">选择平台…</option>
+              <option value="">{t('login.vaultPick')}</option>
               {plats.map((p) => <option key={p.platform} value={p.platform}>{p.name || p.platform}</option>)}
             </select>
             <Input
               className="h-9 w-40"
-              placeholder="快照名（如 账号A）"
+              placeholder={t('login.vaultNamePh')}
               value={vaultName}
               onChange={(e) => setVaultName(e.target.value)}
             />
             <Button size="sm" disabled={!vaultKey || !vaultName} onClick={async () => {
               const r = await api.vaultSave(vaultKey, vaultName)
-              alert(`已切出 ${vaultKey}/${vaultName}：${r.count} 个 cookie`)
+              alert(t('login.vaultSaved').replace('{key}', vaultKey).replace('{name}', vaultName).replace('{count}', String(r.count)))
               setVaultName('')
               loadVaults(vaultKey)
               load()
-            }}>切出保存</Button>
+            }}>{t('login.vaultSave')}</Button>
           </div>
           {vaultKey && <div className="mt-3 space-y-1.5">
-            {vaults.length === 0 && <p className="text-xs text-muted-foreground">该平台暂无快照</p>}
+            {vaults.length === 0 && <p className="text-xs text-muted-foreground">{t('login.vaultNone')}</p>}
             {vaults.map((v) => (
               <div key={v.name} className="flex items-center justify-between rounded-md bg-muted/40 px-3 py-2 text-sm">
                 <span>{v.name} <span className="text-xs text-muted-foreground">({v.count} cookie · {new Date(v.mtime * 1000).toLocaleString()})</span></span>
                 <div className="flex gap-1.5">
                   <Button size="sm" variant="outline" onClick={async () => {
-                    if (!window.confirm(`切入 ${vaultKey}/${v.name}？当前该平台的 cookie 会被替换（不影响其他平台）。`)) return
+                    if (!window.confirm(t('login.vaultSwitchConfirm').replace('{key}', vaultKey).replace('{name}', v.name))) return
                     const r = await api.vaultSwitch(vaultKey, v.name)
-                    if (r.ok) alert(`已切入 ${v.name}：移除 ${r.removed} / 载入 ${r.loaded}。请刷新页面或重新握手。`)
-                    else alert(`切入失败：${r.error}`)
+                    if (r.ok) alert(t('login.vaultSwitched').replace('{name}', v.name).replace('{removed}', String(r.removed)).replace('{loaded}', String(r.loaded)))
+                    else alert(t('login.vaultSwitchFailed') + r.error)
                     load()
-                  }}>切入</Button>
+                  }}>{t('login.vaultSwitch')}</Button>
                   <Button size="sm" variant="ghost" onClick={async () => {
                     await api.vaultDelete(vaultKey, v.name)
                     loadVaults(vaultKey)

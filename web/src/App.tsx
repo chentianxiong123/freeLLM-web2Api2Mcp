@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { t, useLang } from '@/lib/i18n'
 import { Activity, Archive, ArrowDownRight, ArrowUpRight, Bot, Database, MessagesSquare, ScrollText, Settings } from 'lucide-react'
 import { api, type BrowserStatus, type GateStatus, type Platform, type Session, type SchedulerStatus, type TaskLog, type UsageStats } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,6 +23,7 @@ function tabFromUrl(): Tab {
 }
 
 export default function App() {
+  useLang()  // 订阅语言变化，切换时整树重渲染
   const [plats, setPlats] = useState<Platform[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
   const [sched, setSched] = useState<SchedulerStatus | null>(null)
@@ -99,24 +101,24 @@ export default function App() {
             <Bot className="h-5 w-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-base font-semibold leading-tight">AIweb2mcp 控制台</h1>
-            <p className="text-xs text-muted-foreground">网页版 LLM → MCP 工具 · 管理面</p>
+            <h1 className="text-base font-semibold leading-tight">{t('app.title')}</h1>
+            <p className="text-xs text-muted-foreground">{t('app.subtitle')}</p>
           </div>
           {/* 工作浏览器状态：常驻显示（未起是懒启动） */}
           {browser && (
             <div className="ml-auto flex items-center gap-2">
               <Badge variant={browser.running ? 'success' : 'muted'} className="gap-1.5">
                 <span className={`h-1.5 w-1.5 rounded-full ${browser.running ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
-                浏览器 {browser.running ? '运行中' : '未启动'}
-                {browser.running && ` · ${browser.pages.length} 个页面`}
+                {t('app.browser')} {browser.running ? t('app.browserRunning') : t('app.browserStopped')}
+                {browser.running && `${browser.pages.length} ${t('app.pages')}`}
               </Badge>
               {browser.running && (
                 <Button variant="outline" size="sm"
                   onClick={async () => {
-                    if (!confirm('关闭服务浏览器？下次用时自动再起。')) return
-                    try { await api.browserStop(); refresh() } catch (e: any) { alert('关闭失败：' + (e?.message || e)) }
+                    if (!confirm(t('app.closeBrowserConfirm'))) return
+                    try { await api.browserStop(); refresh() } catch (e: any) { alert(t('app.closeFailed') + (e?.message || e)) }
                   }}>
-                  关闭浏览器
+                  {t('app.closeBrowser')}
                 </Button>
               )}
             </div>
@@ -124,10 +126,10 @@ export default function App() {
           {/* 全局任务闸门：同一时间只跑一类任务（问答 / 归档 / 检测 / 登录） */}
           {gate && gate.busy !== 'idle' && (
             <Badge variant="warning" className="gap-1.5">
-              {gate.busy === 'chat' && `问答中 ${gate.chat_active}`}
-              {gate.busy === 'archive' && '归档进行中'}
-              {gate.busy === 'inspect' && '登录检测中'}
-              {gate.busy === 'login' && '登录窗口开启中'}
+              {gate.busy === 'chat' && `${t('gate.chat')} ${gate.chat_active}`}
+              {gate.busy === 'archive' && t('gate.archive')}
+              {gate.busy === 'inspect' && t('gate.inspect')}
+              {gate.busy === 'login' && t('gate.login')}
             </Badge>
           )}
         </div>
@@ -137,19 +139,19 @@ export default function App() {
         <Tabs value={tab} onValueChange={onTabChange}>
           <TabsList className="mb-5">
             <TabsTrigger value="overview" className="gap-1.5">
-              <Activity className="h-4 w-4" /> 总览
+              <Activity className="h-4 w-4" /> {t('nav.overview')}
             </TabsTrigger>
             <TabsTrigger value="sessions" className="gap-1.5">
-              <MessagesSquare className="h-4 w-4" /> 会话
+              <MessagesSquare className="h-4 w-4" /> {t('nav.sessions')}
             </TabsTrigger>
             <TabsTrigger value="tasks" className="gap-1.5">
-              <ScrollText className="h-4 w-4" /> 任务
+              <ScrollText className="h-4 w-4" /> {t('nav.tasks')}
             </TabsTrigger>
             <TabsTrigger value="archive" className="gap-1.5">
-              <Archive className="h-4 w-4" /> 归档
+              <Archive className="h-4 w-4" /> {t('nav.archive')}
             </TabsTrigger>
             <TabsTrigger value="settings" className="gap-1.5">
-              <Settings className="h-4 w-4" /> 设置
+              <Settings className="h-4 w-4" /> {t('nav.settings')}
             </TabsTrigger>
           </TabsList>
 
@@ -183,8 +185,9 @@ function TasksPanel({ tasks, usage, plats }: {
   usage: UsageStats | null
   plats: Platform[]
 }) {
+  useLang()
   const n = (v: number | undefined) => (v ?? 0).toLocaleString()
-  // cc-switch 公式：新输入 = tokens_in − cached_tokens（cached 是前缀缓存命中的历史部分）
+  // cc-switch 公式：新输入 = tokens_in − cached_tokens（cached 是缓存命中的历史部分）
   const newInput = Math.max(0, (usage?.tokens_in ?? 0) - (usage?.cached_tokens ?? 0))
   const hitRate = usage?.cache_hit_rate ?? 0
   const msgs = usage?.message_count ?? 0
@@ -210,31 +213,31 @@ function TasksPanel({ tasks, usage, plats }: {
         <Card>
           <CardContent className="pt-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">真实产出 · 输出</span>
+              <span className="text-xs font-medium text-muted-foreground">{t('tasks.output')}</span>
               <ArrowDownRight className="h-4 w-4 text-emerald-500" />
             </div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_out)}</div>
             <div className="text-xs text-muted-foreground">
-              模型生成的 token · 答案正文
+              {t('tasks.outputHint')}
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">真实输入 · 每轮处理量</span>
+              <span className="text-xs font-medium text-muted-foreground">{t('tasks.input')}</span>
               <ArrowUpRight className="h-4 w-4 text-sky-500" />
             </div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_in)}</div>
             <div className="text-xs text-muted-foreground">
-              含前缀缓存 · 其中新增 <span className="text-sky-500">{n(newInput)}</span>
+              {t('tasks.inputHint')} <span className="text-sky-500">{n(newInput)}</span>
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">前缀缓存命中</span>
+              <span className="text-xs font-medium text-muted-foreground">{t('tasks.cached')}</span>
               <Database className="h-4 w-4 text-violet-500" />
             </div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.cached_tokens)}</div>
@@ -245,7 +248,7 @@ function TasksPanel({ tasks, usage, plats }: {
               />
             </div>
             <div className="mt-1 text-xs text-muted-foreground">
-              命中率 {(hitRate * 100).toFixed(1)}% · 省下重算 · {msgs} 条消息
+              {t('tasks.hitRate')} {(hitRate * 100).toFixed(1)}% · {t('tasks.savedRerun')} {msgs} {t('tasks.messages')}
             </div>
           </CardContent>
         </Card>
@@ -255,7 +258,7 @@ function TasksPanel({ tasks, usage, plats }: {
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle className="flex items-center gap-2">
-            <ScrollText className="h-4 w-4" /> 每轮明细
+            <ScrollText className="h-4 w-4" /> {t('tasks.detail')}
           </CardTitle>
           <div className="flex items-center gap-2">
             <select
@@ -263,7 +266,7 @@ function TasksPanel({ tasks, usage, plats }: {
               value={fp}
               onChange={(e) => { setFp(e.target.value); setPage(1) }}
             >
-              <option value="">全部平台</option>
+              <option value="">{t('tasks.allPlatforms')}</option>
               {platforms.map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
@@ -273,7 +276,7 @@ function TasksPanel({ tasks, usage, plats }: {
               value={fs}
               onChange={(e) => { setFs(e.target.value); setPage(1) }}
             >
-              <option value="">全部状态</option>
+              <option value="">{t('tasks.allStatus')}</option>
               {statuses.map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
@@ -284,21 +287,21 @@ function TasksPanel({ tasks, usage, plats }: {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>时间</TableHead>
-                <TableHead>下游</TableHead>
-                <TableHead>平台</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="text-right">输入</TableHead>
-                <TableHead className="text-right">缓存</TableHead>
-                <TableHead className="text-right">输出</TableHead>
-                <TableHead className="text-right">耗时</TableHead>
+                <TableHead>{t('tasks.time')}</TableHead>
+                <TableHead>{t('tasks.downstream')}</TableHead>
+                <TableHead>{t('tasks.platform')}</TableHead>
+                <TableHead>{t('tasks.status')}</TableHead>
+                <TableHead className="text-right">{t('tasks.inputCol')}</TableHead>
+                <TableHead className="text-right">{t('tasks.cachedCol')}</TableHead>
+                <TableHead className="text-right">{t('tasks.outputCol')}</TableHead>
+                <TableHead className="text-right">{t('tasks.duration')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
-                    暂无任务
+                    {t('tasks.noTasks')}
                   </TableCell>
                 </TableRow>
               )}
@@ -341,9 +344,9 @@ function TasksPanel({ tasks, usage, plats }: {
           </Table>
           {pages > 1 && (
             <div className="mt-3 flex items-center justify-end gap-2 text-xs text-muted-foreground">
-              <span className="tabular-nums">{cur} / {pages} 页 · {filtered.length} 条</span>
-              <Button variant="outline" size="sm" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>上一页</Button>
-              <Button variant="outline" size="sm" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>下一页</Button>
+              <span className="tabular-nums">{cur} / {pages} {t('tasks.pageOf')} · {filtered.length} {t('tasks.rows')}</span>
+              <Button variant="outline" size="sm" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>{t('tasks.prevPage')}</Button>
+              <Button variant="outline" size="sm" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>{t('tasks.nextPage')}</Button>
             </div>
           )}
         </CardContent>
@@ -353,6 +356,7 @@ function TasksPanel({ tasks, usage, plats }: {
 }
 
 function TestAsk({ plats }: { plats: Platform[] }) {
+  useLang()
   const [platform, setPlatform] = useState('')
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
@@ -369,20 +373,20 @@ function TestAsk({ plats }: { plats: Platform[] }) {
       const { task_id } = await api.askSubmit(platform, prompt.trim(), '', 'console')
       for (let i = 0; i < 120 && !done; i++) {
         await new Promise((r) => setTimeout(r, 2000))
-        const t = await api.task(task_id)
-        if (t.status === 'done') {
+        const tk = await api.task(task_id)
+        if (tk.status === 'done') {
           setOut({
-            answer: t.result?.answer ?? '',
-            platform: t.result?.platform ?? platform,
-            cid: t.result?.conversation_id ?? '',
+            answer: tk.result?.answer ?? '',
+            platform: tk.result?.platform ?? platform,
+            cid: tk.result?.conversation_id ?? '',
           })
           done = true
-        } else if (t.status === 'error') {
-          setErr(t.error ?? '失败')
+        } else if (tk.status === 'error') {
+          setErr(tk.error ?? t('test.failed'))
           done = true
         }
       }
-      if (!done) setErr('超时（4 分钟未完成）')
+      if (!done) setErr(t('test.timeout'))
     } catch (e) {
       setErr((e as Error).message)
     }
@@ -393,7 +397,7 @@ function TestAsk({ plats }: { plats: Platform[] }) {
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0">
         <CardTitle className="flex items-center gap-2">
-          <Bot className="h-4 w-4" /> 测试提问（手动打一个平台，验证连通）
+          <Bot className="h-4 w-4" /> {t('test.title')}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -403,7 +407,7 @@ function TestAsk({ plats }: { plats: Platform[] }) {
             value={platform}
             onChange={(e) => setPlatform(e.target.value)}
           >
-            <option value="">选平台</option>
+            <option value="">{t('test.pickPlatform')}</option>
             {plats.map((p) => (
               <option key={p.key} value={p.key}>
                 {p.name}
@@ -412,13 +416,13 @@ function TestAsk({ plats }: { plats: Platform[] }) {
           </select>
           <Input
             className="min-w-[240px] flex-1"
-            placeholder="问题（会真实发给该平台）"
+            placeholder={t('test.placeholder')}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') run() }}
           />
           <Button onClick={run} disabled={busy} className="gap-1.5">
-            <Bot className="h-4 w-4" /> {busy ? '提问中…' : '提问'}
+            <Bot className="h-4 w-4" /> {busy ? t('test.asking') : t('test.ask')}
           </Button>
         </div>
         {err && <div className="text-sm text-destructive">{err}</div>}

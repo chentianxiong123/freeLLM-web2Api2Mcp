@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, type ArchiveJob, type ArchiveRecord, type GateStatus } from '@/lib/api'
+import { t, useLang } from '@/lib/i18n'
 
 interface Props {
   gate: GateStatus | null
@@ -14,6 +15,7 @@ interface Props {
 
 /** 归档面板：一个 session 一个 session 抓，导出 JSONL（含搜索记录）。 */
 export default function ArchivePanel({ gate, refresh }: Props) {
+  useLang()
   const [platforms, setPlatforms] = useState<string[]>([])
   const [tiers, setTiers] = useState<string[]>([])
   const [platform, setPlatform] = useState('')
@@ -57,11 +59,11 @@ export default function ArchivePanel({ gate, refresh }: Props) {
     setMsg('')
     try {
       const r = await api.archiveStart(platform, tier, Number(limit) || 0)
-      setMsg(`已启动归档：job=${r.job_id}（${r.tier} 档）`)
+      setMsg(t('archive.started').replace('{job}', r.job_id).replace('{tier}', r.tier))
       refresh()
       load()
     } catch (e: any) {
-      setMsg(`启动失败：${e?.message || e}`)
+      setMsg(t('archive.startFailed') + (e?.message || e))
     } finally {
       setBusy(false)
     }
@@ -77,7 +79,7 @@ export default function ArchivePanel({ gate, refresh }: Props) {
       a.click()
       URL.revokeObjectURL(a.href)
     } catch (e) {
-      setMsg(`导出失败：${(e as Error)?.message || e}`)
+      setMsg(t('archive.exportFailed') + ((e as Error)?.message || e))
     }
   }
 
@@ -85,58 +87,57 @@ export default function ArchivePanel({ gate, refresh }: Props) {
     <div className="space-y-5">
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2">
-          <Archive className="h-4 w-4" /> AIchat 归档
+          <Archive className="h-4 w-4" /> {t('archive.title')}
         </CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <p className="text-xs text-muted-foreground">
-            一个 session 一个 session 从头抓到尾，导出 JSONL（含完整答案、思考流、引用来源）。
-            全程只读站点 API，不重跑搜索、不消耗上游 token。
+            {t('archive.hint')}
           </p>
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-sm">
-              <div className="mb-1 text-xs text-muted-foreground">平台</div>
+              <div className="mb-1 text-xs text-muted-foreground">{t('archive.platform')}</div>
               <select
                 className="h-9 rounded-md border bg-background px-2 text-sm"
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value)}>
-                {platforms.length === 0 && <option value="">（无已适配平台）</option>}
+                {platforms.length === 0 && <option value="">{t('archive.noPlatform')}</option>}
                 {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
               </select>
             </label>
             <label className="text-sm">
-              <div className="mb-1 text-xs text-muted-foreground">节奏档位</div>
+              <div className="mb-1 text-xs text-muted-foreground">{t('archive.tier')}</div>
               <select
                 className="h-9 rounded-md border bg-background px-2 text-sm"
                 value={tier}
                 onChange={(e) => setTier(e.target.value)}>
-                {tiers.map((t) => (
-                  <option key={t} value={t}>
-                    {t === 'human' ? 'human（最慢，20-45s/会话）'
-                      : t === 'normal' ? 'normal（10-20s/会话）'
-                        : 'fast（5-8s/会话）'}
+                {tiers.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {tier === 'human' ? t('archive.tierHuman')
+                      : tier === 'normal' ? t('archive.tierNormal')
+                        : t('archive.tierFast')}
                   </option>
                 ))}
               </select>
             </label>
             <label className="text-sm">
-              <div className="mb-1 text-xs text-muted-foreground">本次最多会话（0=不限）</div>
+              <div className="mb-1 text-xs text-muted-foreground">{t('archive.limit')}</div>
               <Input className="w-28" value={limit}
                 onChange={(e) => setLimit(e.target.value)} />
             </label>
             <Button onClick={start} disabled={busy || busyOther || !platform}>
-              <Play className="h-3.5 w-3.5" /> 开始归档
+              <Play className="h-3.5 w-3.5" /> {t('archive.start')}
             </Button>
             <Button variant="outline" onClick={exportArchive} disabled={!records.length}>
-              <Download className="h-3.5 w-3.5" /> 导出 JSONL
+              <Download className="h-3.5 w-3.5" /> {t('archive.export')}
             </Button>
             <Button variant="ghost" size="sm" onClick={load}>
-              <RefreshCw className="h-3.5 w-3.5" /> 刷新
+              <RefreshCw className="h-3.5 w-3.5" /> {t('archive.refresh')}
             </Button>
           </div>
 
           {busyOther && !archiving && (
             <p className="text-xs text-amber-400">
-              当前有其它任务在跑（{gate?.busy}），归档暂不可用 —— 同一时间只允许一类任务。
+              {t('archive.busyOther').replace('{busy}', gate?.busy ?? '')}
             </p>
           )}
           {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
@@ -150,7 +151,10 @@ export default function ArchivePanel({ gate, refresh }: Props) {
                   </Badge>
                   <span className="font-mono text-muted-foreground">{j.job_id}</span>
                   <span className="text-muted-foreground">
-                    {j.platform} / {j.tier} · 共 {j.total} · 完成 {j.done} · 跳过 {j.skipped} · 失败 {j.failed}
+                    {t('archive.jobProgress')
+                      .replace('{platform}', j.platform).replace('{tier}', j.tier)
+                      .replace('{total}', String(j.total)).replace('{done}', String(j.done))
+                      .replace('{skipped}', String(j.skipped)).replace('{failed}', String(j.failed))}
                     {j.stage ? ` · ${j.stage}` : ''}
                   </span>
                   {j.error && <span className="text-destructive">{j.error}</span>}
@@ -163,23 +167,23 @@ export default function ArchivePanel({ gate, refresh }: Props) {
 
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2">
-          <Archive className="h-4 w-4" /> 已归档记录（{records.length}）
+          <Archive className="h-4 w-4" /> {t('archive.records').replace('{count}', String(records.length))}
         </CardTitle></CardHeader>
         <CardContent>
           {records.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">还没有归档记录</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">{t('archive.noRecords')}</p>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>标题</TableHead>
-                    <TableHead>平台</TableHead>
-                    <TableHead>消息</TableHead>
-                    <TableHead>来源</TableHead>
-                    <TableHead>思考段</TableHead>
-                    <TableHead>答案字数</TableHead>
-                    <TableHead>提取方式</TableHead>
+                    <TableHead>{t('archive.colTitle')}</TableHead>
+                    <TableHead>{t('archive.colPlatform')}</TableHead>
+                    <TableHead>{t('archive.colMessages')}</TableHead>
+                    <TableHead>{t('archive.colSources')}</TableHead>
+                    <TableHead>{t('archive.colThinking')}</TableHead>
+                    <TableHead>{t('archive.colAnswerLen')}</TableHead>
+                    <TableHead>{t('archive.colExtract')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -195,7 +199,7 @@ export default function ArchivePanel({ gate, refresh }: Props) {
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {r.extraction?.source || '—'}
-                        {r.extraction?.complete === false ? ' · 部分' : ''}
+                        {r.extraction?.complete === false ? t('archive.partial') : ''}
                       </TableCell>
                     </TableRow>
                   ))}
