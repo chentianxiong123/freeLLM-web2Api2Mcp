@@ -1,4 +1,4 @@
-"""自建 Web 后台 —— Web2MCP 控制台（网页版 LLM → MCP 控制面）。
+"""自建 Web 后台 —— AIweb2mcp 控制台（网页版 LLM → MCP 控制面）。
 
 基于 WebLLMRelay 核心层（webllmrelay 包）重建的简洁 UI，自己控制：
 
@@ -73,7 +73,7 @@ from tutor.config import (
     load_providers,
 )
 
-app = FastAPI(title="Web2MCP 控制台")
+app = FastAPI(title="AIweb2mcp 控制台")
 
 # 单端口双功能：/mcp 给 MCP 下游（跨机可用），其余给管理台
 # 避免多开端口（8787/8788/8789 会撞），MCP 与 UI 共享同一进程/hub/会话
@@ -101,7 +101,7 @@ async def _lifespan(app: FastAPI):
         print("[profile] 工作副本已删，种子保留登录态", flush=True)
 
 
-app = FastAPI(title="Web2MCP 控制台", lifespan=_lifespan)
+app = FastAPI(title="AIweb2mcp 控制台", lifespan=_lifespan)
 app.mount("/mcp", _mcp_app, name="mcp")
 
 
@@ -215,7 +215,7 @@ HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Web2MCP 控制台</title>
+<title>AIweb2mcp 控制台</title>
 <style>
   :root { --bg:#0f1115; --card:#171a21; --line:#2a2f3a; --tx:#e6e8ee; --mut:#8b93a3;
           --ok:#2fbf71; --warn:#e6a23c; --err:#e35d5d; --acc:#4a8cff; }
@@ -257,7 +257,7 @@ HTML = """<!doctype html>
 </head>
 <body>
 <header>
-  <h1>🧑‍🏫 Web2MCP 控制台</h1>
+  <h1>🧑‍🏫 AIweb2mcp 控制台</h1>
   <span class="sub">核心层 = WebLLMRelay（AGPL-3.0）· 浏览器复用本机不下载</span>
 </header>
 <main>
@@ -287,7 +287,7 @@ HTML = """<!doctype html>
   </div>
   <div class="grid" id="grid"><div class="card">加载中…</div></div>
 </main>
-<footer>Web2MCP 控制台 · MCP 控制面 · 仅管理不承载对话</footer>
+<footer>AIweb2mcp 控制台 · MCP 控制面 · 仅管理不承载对话</footer>
 
 <script>
 let PLATS = [];
@@ -869,13 +869,13 @@ def main() -> None:
     import uvicorn
 
     from tutor.config import get_host, get_port
-    parser = argparse.ArgumentParser(description="Web2MCP 控制台")
+    parser = argparse.ArgumentParser(description="AIweb2mcp 控制台")
     parser.add_argument("--host", default=None, help="监听地址（默认读 settings.host）")
     parser.add_argument("--port", type=int, default=None, help="监听端口（默认读 settings.port）")
     args = parser.parse_args()
     host = args.host or get_host()
     port = args.port or get_port()
-    print(f"[Web2MCP] 监听 http://{host}:{port}  (mcp: /mcp/)", flush=True)
+    print(f"[AIweb2mcp] 监听 http://{host}:{port}  (mcp: /mcp/)", flush=True)
     uvicorn.run(app, host=host, port=port)
 
 

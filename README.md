@@ -1,4 +1,4 @@
-# Web2MCP
+# AIweb2mcp
 
 > 把网页版大模型接成 MCP 工具，并**如实统计上游 token 消耗**。
 
@@ -25,7 +25,7 @@
 |---|---|---|
 | v1 | DeepSeek/Qwen 网页端 → OpenAI API 代理 | 🪦 归档（见 LEGACY.md） |
 | v2 | 同一项目改为 MCP Server | 🪦 归档 |
-| **v3（当前，tag v9）** | 原创 Web2MCP 核心 + 管理台 + MCP 工具 + token 账 | 🟢 主线 |
+| **v3（当前，tag v9）** | 原创 AIweb2mcp 核心 + 管理台 + MCP 工具 + token 账 | 🟢 主线 |
 
 ## 核心能力
 
