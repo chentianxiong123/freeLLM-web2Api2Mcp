@@ -112,6 +112,72 @@ export interface GateStatus {
   inspect_active: boolean
 }
 
+
+/** 归档记录（一行一个会话） */
+export interface ArchiveSource {
+  ref_id?: number | null
+  title?: string
+  url?: string
+  snippet?: string
+  date?: string
+  publish_date?: string
+  author?: string
+  article_type?: string
+}
+
+export interface ArchiveMessage {
+  role: 'user' | 'assistant' | string
+  content?: string
+  ts?: string
+  thinking?: { type?: string; text?: string; duration_ms?: number; origin_refs?: number[] }[]
+  sources?: ArchiveSource[]
+}
+
+export interface ArchiveRecord {
+  schema_version?: number
+  platform: string
+  session_id: string
+  title?: string
+  url?: string
+  created_at?: string
+  updated_at?: string
+  mode?: string
+  model?: string
+  messages?: ArchiveMessage[]
+  extraction?: {
+    source?: string
+    strategy?: string
+    complete?: boolean
+    message_count?: number
+    source_count?: number
+  }
+  capture_errors?: string[]
+}
+
+export interface ArchiveJob {
+  job_id: string
+  platform: string
+  tier: string
+  limit?: number
+  status: 'running' | 'done' | 'failed' | string
+  stage?: string
+  total: number
+  done: number
+  skipped: number
+  failed: number
+  current?: string
+  error?: string
+  elapsed?: number
+}
+
+export interface BrowserStatus {
+  running: boolean
+  mode: string
+  browser: string
+  headless: boolean
+  pages: { key: string; url: string; closed: boolean }[]
+}
+
 export interface SchedulerStatus {
   cooling: Record<string, { remain: number; name: string }>
   sessions: number
@@ -218,6 +284,17 @@ export const api = {
     j<{ ok: boolean }>('/api/sessions/delete', json({ consumer })),
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   gateStatus: () => j<GateStatus>('/api/gate/status'),
+  browserStatus: () => j<BrowserStatus>('/api/browser/status'),
+  archivePlatforms: () => j<{ platforms: string[]; tiers: string[] }>('/api/archive/platforms'),
+  archiveStart: (platform: string, tier: string, limit: number) =>
+    j<{ job_id: string; platform: string; tier: string }>('/api/archive/start', {
+      method: 'POST', body: JSON.stringify({ platform, tier, limit }),
+    }),
+  archiveStatus: () => j<{ jobs: ArchiveJob[] }>('/api/archive/status'),
+  archiveRecords: (platform: string, limit: number) =>
+    j<ArchiveRecord[]>('/api/archive/records?platform=' + encodeURIComponent(platform) + '&limit=' + limit),
+  archiveExport: (platform: string, format: string) =>
+    j<string>('/api/archive/export?platform=' + encodeURIComponent(platform) + '&format=' + format),
   tasks: () => j<TaskLog[]>('/api/tasks'),
   usage: () => j<UsageStats>('/api/usage'),
   // 细颗粒度：per-platform 登录态

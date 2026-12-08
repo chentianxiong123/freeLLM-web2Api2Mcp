@@ -18,6 +18,7 @@ from playwright.async_api import BrowserContext, Page, async_playwright
 from tutor.browser import BROWSER_ARGS, STEALTH, channel
 from tutor.config import (
     DATA_DIR,
+    get_browser,
     get_cdp_url,
     get_headless,
     get_mode,
@@ -149,6 +150,32 @@ class BrowserHub:
             if self._context is None or not self._alive():
                 await self._start_locked()
             return await self._ensure_page_locked(key)
+
+    def status(self) -> dict:
+        """工作浏览器状态（面板显示用）。
+
+        running = 常驻浏览器已启动且连接正常；pages = 各平台页面与当前 URL。
+        """
+        running = False
+        pages = []
+        try:
+            running = self._alive() and self._context is not None
+            if running:
+                for key, pg in self._pages.items():
+                    pages.append({
+                        "key": key,
+                        "url": pg.url,
+                        "closed": pg.is_closed(),
+                    })
+        except Exception:  # noqa: BLE001 - 状态查询不该抛
+            running = False
+        return {
+            "running": running,
+            "mode": "cdp" if self._cdp else "persistent",
+            "browser": get_browser(),
+            "headless": get_headless(),
+            "pages": pages,
+        }
 
     def mark_unhealthy(self, key: str) -> None:
         """标记某平台的 page 不健康：下次 ensure_page 时重建。

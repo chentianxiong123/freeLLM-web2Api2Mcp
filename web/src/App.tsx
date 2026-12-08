@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, ArrowDownRight, ArrowUpRight, Bot, Database, MessagesSquare, ScrollText, Settings } from 'lucide-react'
-import { api, type GateStatus, type Platform, type Session, type SchedulerStatus, type TaskLog, type UsageStats } from '@/lib/api'
+import { Activity, Archive, ArrowDownRight, ArrowUpRight, Bot, Database, MessagesSquare, ScrollText, Settings } from 'lucide-react'
+import { api, type BrowserStatus, type GateStatus, type Platform, type Session, type SchedulerStatus, type TaskLog, type UsageStats } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -8,10 +8,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Input } from '@/components/ui/input'
 import OverviewTab from '@/components/OverviewTab'
+import ArchivePanel from '@/components/ArchivePanel'
 import SessionsPanel from '@/components/SessionsPanel'
 import SettingsPanel from '@/components/SettingsPanel'
 
-const TABS = ['overview', 'sessions', 'tasks', 'settings'] as const
+const TABS = ['overview', 'sessions', 'tasks', 'archive', 'settings'] as const
 type Tab = (typeof TABS)[number]
 
 /** 从 URL 路径读当前 tab（/sessions → sessions；未知路径回总览）。 */
@@ -25,6 +26,7 @@ export default function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [sched, setSched] = useState<SchedulerStatus | null>(null)
   const [gate, setGate] = useState<GateStatus | null>(null)
+  const [browser, setBrowser] = useState<BrowserStatus | null>(null)
   const [tasks, setTasks] = useState<TaskLog[]>([])
   const [usage, setUsage] = useState<UsageStats | null>(null)
   const [tab, setTab] = useState<Tab>(tabFromUrl)
@@ -53,11 +55,12 @@ export default function App() {
   const refresh = useCallback(async () => {
     // allSettled：任一接口失败只保留失败项，其余正常渲染。
     // 旧写法 Promise.all 一挂全挂——scheduler/status 曾 500，导致整页「平台总数」显示 0。
-    const [p, s, sc, g, t, u] = await Promise.allSettled([
+    const [p, s, sc, g, br, t, u] = await Promise.allSettled([
       api.platforms(),
       api.sessions(),
       api.schedulerStatus(),
       api.gateStatus(),
+      api.browserStatus(),
       api.tasks(),
       api.usage(),
     ])
@@ -69,6 +72,8 @@ export default function App() {
     else console.error('加载调度状态失败', sc.reason)
     if (g.status === 'fulfilled') setGate(g.value)
     else console.error('加载任务闸门状态失败', g.reason)
+    if (br.status === 'fulfilled') setBrowser(br.value)
+    else console.error('加载浏览器状态失败', br.reason)
     if (t.status === 'fulfilled') setTasks(t.value)
     else console.error('加载任务日志失败', t.reason)
     if (u.status === 'fulfilled') setUsage(u.value)
@@ -97,9 +102,17 @@ export default function App() {
             <h1 className="text-base font-semibold leading-tight">AIweb2mcp 控制台</h1>
             <p className="text-xs text-muted-foreground">网页版 LLM → MCP 工具 · 管理面</p>
           </div>
+          {/* 工作浏览器状态：常驻显示（未起是懒启动） */}
+          {browser && (
+            <Badge variant={browser.running ? 'success' : 'muted'} className="ml-auto gap-1.5">
+              <span className={`h-1.5 w-1.5 rounded-full ${browser.running ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
+              浏览器 {browser.running ? '运行中' : '未启动'}
+              {browser.running && ` · ${browser.pages.length} 个页面`}
+            </Badge>
+          )}
           {/* 全局任务闸门：同一时间只跑一类任务（问答 / 归档 / 登录检测） */}
           {gate && gate.busy !== 'idle' && (
-            <Badge variant="warning" className="ml-auto gap-1.5">
+            <Badge variant="warning" className="gap-1.5">
               {gate.busy === 'chat' && `问答中 ${gate.chat_active}`}
               {gate.busy === 'archive' && '归档进行中'}
               {gate.busy === 'inspect' && '登录检测中'}
@@ -120,6 +133,9 @@ export default function App() {
             <TabsTrigger value="tasks" className="gap-1.5">
               <ScrollText className="h-4 w-4" /> 任务
             </TabsTrigger>
+            <TabsTrigger value="archive" className="gap-1.5">
+              <Archive className="h-4 w-4" /> 归档
+            </TabsTrigger>
             <TabsTrigger value="settings" className="gap-1.5">
               <Settings className="h-4 w-4" /> 设置
             </TabsTrigger>
@@ -135,6 +151,10 @@ export default function App() {
 
           <TabsContent value="tasks">
             <TasksPanel tasks={tasks} usage={usage} plats={plats} />
+          </TabsContent>
+
+          <TabsContent value="archive">
+            <ArchivePanel gate={gate} refresh={refresh} />
           </TabsContent>
 
           <TabsContent value="settings">

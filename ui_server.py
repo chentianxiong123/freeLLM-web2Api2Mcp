@@ -31,6 +31,7 @@ from tutor import cookies
 from tutor import login as tutor_login
 from tutor import sessions
 from tutor import tasks
+from tutor.task_gate import TaskGateError
 from tutor.scheduler import scheduler
 from tutor.config import (
     ROOT,
@@ -706,7 +707,15 @@ def api_login_start(key: str, mode: str = "login") -> dict:
 
 @app.post("/api/login/check")
 def api_login_check(key: str) -> dict:
-    return ask.check_login(key)
+    """登录态检测（inspect 类任务）。
+
+    闸门：与问答/归档互斥——同一时间只允许一类任务。冲突时返回 409 + 原因。
+    """
+    from tutor.task_gate import TaskGateError
+    try:
+        return ask.check_login(key)
+    except TaskGateError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
 
 @app.post("/api/ask")
@@ -827,6 +836,19 @@ class ArchiveStartReq(BaseModel):
     platform: str = ""
     tier: str = "human"      # human / normal / fast（节奏档位）
     limit: int = 0           # 0 = 不限
+
+
+@app.exception_handler(TaskGateError)
+async def _gate_error_handler(request: Request, exc: TaskGateError) -> JSONResponse:
+    """闸门冲突统一返回 409 + 明确原因（不落到 500）。"""
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.get("/api/browser/status")
+def api_browser_status() -> dict:
+    """工作浏览器状态：是否在跑、模式、各平台页面 URL。"""
+    from tutor.hub import BrowserHub
+    return BrowserHub.instance().status()
 
 
 @app.get("/api/gate/status")
