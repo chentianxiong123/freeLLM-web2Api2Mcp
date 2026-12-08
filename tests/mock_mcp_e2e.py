@@ -285,8 +285,8 @@ def main() -> int:
         c.close()
 
     env = dict(os.environ,
-               FREELLM_DATA_DIR=str(tmp / "data"),
-               FREELLM_PLATFORM_DATA=str(tmp / "platforms.json"))
+               AIWEB2MCP_DATA_DIR=str(tmp / "data"),
+               AIWEB2MCP_PLATFORM_DATA=str(tmp / "platforms.json"))
 
     mock = subprocess.Popen(
         [str(PY), str(ROOT / "tests" / "mock_llm_site.py"), str(MOCK_PORT)],

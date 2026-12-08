@@ -8,18 +8,18 @@
 用户/下游 agent
      │ MCP (http://127.0.0.1:8789/mcp)
      ▼
-tutor/mcp.py          工具定义：握手 / webchat / detailed / list
+core/mcp.py          工具定义：握手 / webchat / detailed / list
      │
      ▼
-tutor/async_ask.py    主编排：锁 → 限速 → 导航 → 提问 → 等待 → 抓账 → 记账
-     │       └── tutor/tasks.py（record_call：token 账 + 日志）
-     │       └── tutor/sessions.py（会话池：cid/url + 累计账）
+core/async_ask.py    主编排：锁 → 限速 → 导航 → 提问 → 等待 → 抓账 → 记账
+     │       └── core/tasks.py（record_call：token 账 + 日志）
+     │       └── core/sessions.py（会话池：cid/url + 累计账）
      │
      ▼
-tutor/async_driver.py 页面交互：发送 / 事件驱动等待 / 抓答案/思考/来源/验证码
+core/async_driver.py 页面交互：发送 / 事件驱动等待 / 抓答案/思考/来源/验证码
      │
      ▼
-tutor/hub.py          常驻浏览器：单例 + per-platform 锁 + page 建/重建/屏幕外
+core/hub.py          常驻浏览器：单例 + per-platform 锁 + page 建/重建/屏幕外
      │
      ▼
 Playwright → 系统 Chrome（真 profile，data/profiles/chrome）
@@ -32,7 +32,7 @@ Playwright → 系统 Chrome（真 profile，data/profiles/chrome）
 ### 入口层
 - **`server.py`** — MCP 入口（stdio / HTTP）。HTTP 实际也挂在 ui_server 的 `/mcp`。
 - **`ui_server.py`** — FastAPI：REST 管理 API（平台/会话/日志/设置）+ 挂载 MCP sub-app + SPA fallback。
-- **`tutor/mcp.py`** — 4 个 MCP 工具；instructions 里明确「token 必须复用、不要每次握手」。
+- **`core/mcp.py`** — 4 个 MCP 工具；instructions 里明确「token 必须复用、不要每次握手」。
 
 ### 编排层
 - **`async_ask.py`** — MCP 主路径。`ask_llm_async()`：握手 token → 查会话池 →

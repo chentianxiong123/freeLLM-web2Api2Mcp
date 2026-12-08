@@ -68,7 +68,7 @@ data/profiles/chrome_work/     ← 工作副本（每次启动从种子复制，
 
 ## 6. 跨平台抽象（已实现：Windows / macOS / Linux）
 
-平台差异收在 `tutor/platform.py`，调用方（`browser.py` / `hub.py` / `login_worker.py` / `ui_server.py`）
+平台差异收在 `core/platform.py`，调用方（`browser.py` / `hub.py` / `login_worker.py` / `ui_server.py`）
 完全不判断平台，只用抽象接口：
 
 | 差异点 | 抽象 | Linux 实现 | macOS 实现 | Windows 实现 |
@@ -133,6 +133,6 @@ Chrome 写缓存直接失败（`touch` 断链报「没有那个文件」）。
 
 ### 配置
 
-profile 根目录可配：环境变量 `FREELLM_PROFILES_DIR`（默认 `data/profiles`）。
+profile 根目录可配：环境变量 `AIWEB2MCP_PROFILES_DIR`（默认 `data/profiles`）。
 种子 `<browser>/` + 工作副本 `<browser>_work/` 都在它下面。
-数据根目录 `FREELLM_DATA_DIR` 也可配（mock 测试隔离用）。
+数据根目录 `AIWEB2MCP_DATA_DIR` 也可配（mock 测试隔离用）。

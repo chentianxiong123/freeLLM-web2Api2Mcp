@@ -19,7 +19,7 @@ services:
     environment:
       DISPLAY: ":99"
       PYTHONUNBUFFERED: "1"
-      FREELLM_DATA_DIR: /app/data
+      AIWEB2MCP_DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
     # Xvfb 在 CMD 里启动；如改用独立 Xvfb 服务可取消下面注释

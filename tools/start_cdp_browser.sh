@@ -8,10 +8,10 @@
 #
 # 用法：
 #   ./tools/start_cdp_browser.sh [profile_src] [profile_dst] [port]
-#   默认：profile_src=~/.config/google-chrome, profile_dst=/home/a1/tutor-cdp-profile, port=9222
+#   默认：profile_src=~/.config/google-chrome, profile_dst=/home/a1/aiweb2mcp-cdp-profile, port=9222
 set -e
 PROFILE_SRC="${1:-$HOME/.config/google-chrome}"
-PROFILE_DST="${2:-/home/a1/tutor-cdp-profile}"
+PROFILE_DST="${2:-/home/a1/aiweb2mcp-cdp-profile}"
 PORT="${3:-9222}"
 
 # 首次复制真实 profile（已有则不重复，保留 cookie/书签/历史）
@@ -35,12 +35,12 @@ setsid nohup google-chrome \
   --remote-debugging-port="$PORT" \
   --no-first-run --no-default-browser-check \
   --disable-quic --disable-http2 \
-  > /tmp/cdp-tutor.log 2>&1 < /dev/null & disown
+  > /tmp/cdp-core.log 2>&1 < /dev/null & disown
 
 sleep 6
 if curl -s "http://127.0.0.1:$PORT/json/version" | grep -q '"Browser"'; then
   echo "[cdp] ✅ 就绪: http://127.0.0.1:$PORT"
   curl -s "http://127.0.0.1:$PORT/json/version" | grep -o '"Browser": "[^"]*"'
 else
-  echo "[cdp] ❌ 未起来，日志:"; tail -8 /tmp/cdp-tutor.log
+  echo "[cdp] ❌ 未起来，日志:"; tail -8 /tmp/cdp-core.log
 fi

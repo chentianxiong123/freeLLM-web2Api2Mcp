@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from tutor import sessions as sessions_mod
+from core import sessions as sessions_mod
 
 
 # ---------- 握手绑定 ----------

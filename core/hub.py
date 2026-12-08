@@ -15,8 +15,8 @@ from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
-from tutor.browser import BROWSER_ARGS, STEALTH, channel
-from tutor.config import (
+from core.browser import BROWSER_ARGS, STEALTH, channel
+from core.config import (
     DATA_DIR,
     get_browser,
     get_cdp_url,
@@ -25,7 +25,7 @@ from tutor.config import (
     get_provider,
     load_providers,
 )
-from tutor.profile_seed import prepare_work
+from core.profile_seed import prepare_work
 
 STATE_FILE = DATA_DIR / "state.json"
 

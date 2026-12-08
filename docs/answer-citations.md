@@ -79,7 +79,7 @@ tokens_in  = cached_tokens + new_input
 
 - driver 层：`AsyncWebDriver.get_sources()` / `WebDriver.get_sources()`
   按平台配置抓条目，每个字段由 `source_fields` 映射子选择器。
-- 记账层：`tutor/tasks.py record_call(..., sources=[...])`
+- 记账层：`core/tasks.py record_call(..., sources=[...])`
   → `retrieved_tokens = Σ estimate_tokens(snippet) + estimate_tokens(title)`
   → 进 `new_input`（不进 `cached`）。
 - 平台配置：`sources_item_selector` + `source_fields`

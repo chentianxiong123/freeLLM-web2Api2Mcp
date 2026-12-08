@@ -7,8 +7,8 @@ pytestmark = pytest.mark.browser
 
 def test_browser_start():
     """系统浏览器（复用本机）能启动并释放锁。"""
-    from tutor.browser import BrowserSession
-    from tutor.config import set_headless
+    from core.browser import BrowserSession
+    from core.config import set_headless
 
     set_headless(True)
     try:
@@ -21,8 +21,8 @@ def test_browser_start():
 
 def test_check_login():
     """打开平台页检测登录态（不要求已登录）。"""
-    from tutor import ask
-    from tutor.config import set_headless
+    from core import ask
+    from core.config import set_headless
 
     set_headless(True)
     try:
@@ -35,7 +35,7 @@ def test_check_login():
 
 def test_mcp_list_tool():
     """MCP 工具 list_web_llms 可返回平台列表。"""
-    from tutor import ask
+    from core import ask
 
     out = ask.list_llms()
     assert len(out) == 6
@@ -44,8 +44,8 @@ def test_mcp_list_tool():
 
 def test_cdp_mode():
     """CDP 模式连接真浏览器（需 Chrome --remote-debugging-port=9222）。"""
-    from tutor.browser import BrowserSession
-    from tutor.config import set_cdp_url, set_headless, set_mode
+    from core.browser import BrowserSession
+    from core.config import set_cdp_url, set_headless, set_mode
 
     set_headless(True)
     set_mode("cdp")
@@ -64,8 +64,8 @@ def test_rate_limit():
     """频率控制：串行+随机间隔（1~1.5s）。"""
     import time
 
-    from tutor.ask import _rate_limit
-    from tutor.config import set_interval
+    from core.ask import _rate_limit
+    from core.config import set_interval
 
     set_interval(1.0, 1.5)
     _rate_limit()
@@ -77,7 +77,7 @@ def test_rate_limit():
 
 def test_check_all():
     """全自动健康检查：遍历所有平台检测登录态（需浏览器）。"""
-    from tutor import ask
+    from core import ask
 
     results = ask.check_all()
     assert len(results) == 6

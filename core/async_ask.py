@@ -12,14 +12,14 @@ import asyncio
 import random
 import time
 
-from tutor import sessions, sysapi
-from tutor import tasks
-from tutor.async_driver import LoginExpiredError
-from tutor.drivers import get_driver
-from tutor.config import get_headless, get_interval, get_provider
-from tutor.hub import BrowserHub
-from tutor.scheduler import scheduler
-from tutor.task_gate import gate
+from core import sessions, sysapi
+from core import tasks
+from core.async_driver import LoginExpiredError
+from core.drivers import get_driver
+from core.config import get_headless, get_interval, get_provider
+from core.hub import BrowserHub
+from core.scheduler import scheduler
+from core.task_gate import gate
 
 # 限速：**按平台**（不同平台 = 不同账号，风控独立）。
 # 全局限速会让不同平台互相拖累：A 睡限速时 B 拿不到锁，

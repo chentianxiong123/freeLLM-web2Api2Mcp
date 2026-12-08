@@ -40,7 +40,7 @@ VOLUME ["/app/data"]
 
 ENV PYTHONUNBUFFERED=1 \
     DISPLAY=:99 \
-    FREELLM_DATA_DIR=/app/data
+    AIWEB2MCP_DATA_DIR=/app/data
 
 # 启动：Xvfb 提供虚拟屏（有头 Chrome，真 GPU 指纹），浏览器窗口移到屏幕外
 CMD ["sh", "-c", "Xvfb :99 -screen 0 1920x1080x24 & exec python -u ui_server.py --host 0.0.0.0 --port 8789"]

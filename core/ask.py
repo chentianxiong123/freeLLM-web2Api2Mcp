@@ -7,12 +7,12 @@ import random
 import threading
 import time
 
-from tutor.browser import BrowserSession, hide_window
-from tutor.driver import LoginExpiredError
-from tutor.task_gate import gate
-from tutor.config import DATA_DIR, get_interval, get_provider, load_providers
-from tutor.driver import WebDriver
-from tutor import sessions, tasks
+from core.browser import BrowserSession, hide_window
+from core.driver import LoginExpiredError
+from core.task_gate import gate
+from core.config import DATA_DIR, get_interval, get_provider, load_providers
+from core.driver import WebDriver
+from core import sessions, tasks
 
 STATE_FILE = DATA_DIR / "state.json"
 
@@ -102,7 +102,7 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
     """
     if not prompt.strip():
         raise ValueError("prompt 不能为空")
-    from tutor.scheduler import scheduler
+    from core.scheduler import scheduler
 
     t0 = time.time()
     model = ""

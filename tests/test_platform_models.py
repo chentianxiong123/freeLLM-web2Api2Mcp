@@ -17,7 +17,7 @@ PROJ = Path(__file__).resolve().parent.parent
 
 _CODE = """
 import json
-import tutor.config as c
+import core.config as c
 
 raw = json.loads(c.PLATFORM_DATA.read_text(encoding="utf-8"))
 key = next(k for k, v in raw.items() if "models" not in v)
@@ -54,7 +54,7 @@ print("OK")
 def test_model_roundtrip_byte_identical(tmp_path: Path) -> None:
     data = tmp_path / "platforms.json"
     data.write_bytes((PROJ / "tutor_platforms_data.json").read_bytes())
-    env = dict(os.environ, FREELLM_PLATFORM_DATA=str(data))
+    env = dict(os.environ, AIWEB2MCP_PLATFORM_DATA=str(data))
     r = subprocess.run(
         [sys.executable, "-c", _CODE], cwd=PROJ, env=env,
         capture_output=True, text=True, timeout=60,
@@ -67,10 +67,10 @@ def test_selector_never_editable(tmp_path: Path) -> None:
     """selector（驱动内部配置）UI 永不改写：加/删模式后原值保留。"""
     data = tmp_path / "platforms.json"
     data.write_bytes((PROJ / "tutor_platforms_data.json").read_bytes())
-    env = dict(os.environ, FREELLM_PLATFORM_DATA=str(data))
+    env = dict(os.environ, AIWEB2MCP_PLATFORM_DATA=str(data))
     code = _CODE.replace('print("OK")', '') + """
 import json
-import tutor.config as c
+import core.config as c
 raw = json.loads(c.PLATFORM_DATA.read_text(encoding="utf-8"))
 key = next(k for k, v in raw.items() if "models" not in v)
 c.save_platform_models(key, {"list": ["X"], "default": "X"})

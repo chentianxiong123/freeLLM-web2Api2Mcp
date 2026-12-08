@@ -13,8 +13,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from tutor.config import DATA_DIR
-from tutor.scheduler import scheduler
+from core.config import DATA_DIR
+from core.scheduler import scheduler
 
 _TTL = 3600.0  # 任务结果保留 1h
 
@@ -108,7 +108,7 @@ def _run(tid: str, platform: str, prompt: str, consumer: str) -> None:
     task_store.update(tid, status="running")
     _log_task(tid, platform, "running")
     try:
-        from tutor.ask import ask_llm
+        from core.ask import ask_llm
 
         result = ask_llm(platform, prompt, consumer=consumer)
         task_store.update(tid, status="done", result=result)
@@ -146,7 +146,7 @@ def _log_task(tid: str, platform: str, status: str,
         })
         del _LOG[_LOG_MAX:]
         # 上限来自设置（热生效，不用重启）
-        from tutor.config import get_max_log
+        from core.config import get_max_log
         if len(_LOG) > get_max_log():
             del _LOG[get_max_log():]
 
@@ -295,7 +295,7 @@ def record_call(platform: str, consumer: str, prompt: str, answer: str,
     # 首轮提问顺便生成会话标题（取问题前 20 字）
     if ok:
         try:
-            from tutor.sessions import pool
+            from core.sessions import pool
             e = pool.get(consumer) or {}
             pool.bind(
                 consumer, platform, model,

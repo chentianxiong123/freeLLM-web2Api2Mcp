@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))  # 让driver层并发测试能 import tutor
+sys.path.insert(0, str(ROOT))  # 让driver层并发测试能 import core
 
 import httpx2
 from mcp.client.session import ClientSession
@@ -167,8 +167,8 @@ async def run() -> None:
             # MCP transport 单 session 串行（一个下游本来就不该并发，这是对的）。
             # 真正的「跨平台并发」在 driver 层验证：两个 ask_llm_async 直接并发，
             # 各自走独立的 hub.lock(platform)，互不阻塞。
-            from tutor.async_ask import ask_llm_async
-            import tutor.config as _cfg
+            from core.async_ask import ask_llm_async
+            import core.config as _cfg
             # e2e 进程用隔离的 platforms.json（ui_server 子进程用同样的环境变量）
             _cfg.PLATFORM_DATA = ROOT / "tests" / "_tmp_platforms.json"
             # 用当前 main() 里生成的临时平台配置（重新写一份到固定位置）
@@ -325,8 +325,8 @@ def main() -> int:
     }), encoding="utf-8")
 
     env = dict(os.environ,
-               FREELLM_DATA_DIR=str(tmp / "data"),
-               FREELLM_PLATFORM_DATA=str(tmp / "platforms.json"))
+               AIWEB2MCP_DATA_DIR=str(tmp / "data"),
+               AIWEB2MCP_PLATFORM_DATA=str(tmp / "platforms.json"))
 
     procs = [
         subprocess.Popen([str(PY), str(ROOT / "tests" / "mock_llm_site.py"),

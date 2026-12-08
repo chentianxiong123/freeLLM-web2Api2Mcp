@@ -28,8 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from tutor.config import DATA_DIR
-from tutor.task_gate import gate
+from core.config import DATA_DIR
+from core.task_gate import gate
 
 ARCHIVE_DIR = DATA_DIR / "archive"
 ERRORS_FILE = ARCHIVE_DIR / "errors.jsonl"
@@ -476,7 +476,7 @@ def archive_start(platform: str, tier: str = "human", limit: int = 0) -> dict:
 
 
 async def _run_job(job: ArchiveJob) -> None:
-    from tutor.hub import BrowserHub
+    from core.hub import BrowserHub
     hub = BrowserHub.instance()
     # 闸门已在 archive_start 获取（同步拒绝，不排队）；这里只负责释放
     try:

@@ -12,12 +12,12 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from tutor.browser import BROWSER_ARGS, STEALTH, channel
-from tutor.config import get_provider
-from tutor.lock import ProfileLock
-from tutor.login_gate import LoginMarker
-from tutor.profile_seed import lock_path as profile_lock_path
-from tutor.profile_seed import prepare_work
+from core.browser import BROWSER_ARGS, STEALTH, channel
+from core.config import get_provider
+from core.lock import ProfileLock
+from core.login_gate import LoginMarker
+from core.profile_seed import lock_path as profile_lock_path
+from core.profile_seed import prepare_work
 
 MAX_SECONDS = 30 * 60  # 窗口最长保留 30 分钟
 
@@ -91,7 +91,7 @@ def main() -> int:
         marker.clear()
 
     # 工作副本用完即删（登录态已通过 symlink 写回种子）
-    from tutor.profile_seed import discard_work
+    from core.profile_seed import discard_work
     discard_work()
     print("登录窗口已关闭，登录态已写回种子 profile，工作副本已删。", file=sys.stderr)
     return 0

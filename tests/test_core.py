@@ -6,13 +6,13 @@ import os
 
 import pytest
 
-from tutor.config import load_providers, get_browser, get_provider
-from tutor.driver import WebDriver
+from core.config import load_providers, get_browser, get_provider
+from core.driver import WebDriver
 
 
 def test_enabled_switch(tmp_path, monkeypatch):
     """供应商启停：set_enabled 持久化 + list_llms 返回 enabled（默认开）。"""
-    from tutor import ask
+    from core import ask
 
     monkeypatch.setattr(ask, "STATE_FILE", tmp_path / "state.json")
     r = ask.set_enabled("deepseek", False)
@@ -27,7 +27,7 @@ def test_enabled_switch(tmp_path, monkeypatch):
 
 def test_enabled_map_and_login(tmp_path, monkeypatch):
     """_enabled_map：启停开关(默认开) 且 已登录 才参与轮换。"""
-    from tutor import ask
+    from core import ask
 
     monkeypatch.setattr(ask, "STATE_FILE", tmp_path / "state.json")
     # 未登录 → 全 False（login 为空）
@@ -42,7 +42,7 @@ def test_enabled_map_and_login(tmp_path, monkeypatch):
     assert m["deepseek"] is True
     assert m["doubao"] is False  # 启停关 → 不参与
     assert m["kimi"] is False  # 未登录 → 不参与
-from tutor.lock import ProfileLock
+from core.lock import ProfileLock
 
 
 def test_load_providers():
@@ -133,7 +133,7 @@ def test_profile_lock():
 
 
 def test_mode_default():
-    from tutor.config import set_cdp_url, get_mode, set_mode
+    from core.config import set_cdp_url, get_mode, set_mode
 
     set_mode("persistent")
     set_cdp_url("")
@@ -141,14 +141,14 @@ def test_mode_default():
 
 
 def test_mode_invalid():
-    from tutor.config import set_mode
+    from core.config import set_mode
 
     with pytest.raises(ValueError):
         set_mode("bogus")
 
 
 def test_interval_roundtrip():
-    from tutor.config import get_interval, set_interval
+    from core.config import get_interval, set_interval
 
     set_interval(3.0, 7.0)
     lo, hi = get_interval()
@@ -156,7 +156,7 @@ def test_interval_roundtrip():
 
 
 def test_interval_swapped():
-    from tutor.config import get_interval, set_interval
+    from core.config import get_interval, set_interval
 
     set_interval(9.0, 2.0)  # hi<lo 自动交换
     lo, hi = get_interval()

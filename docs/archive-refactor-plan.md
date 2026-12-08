@@ -16,19 +16,19 @@
 
 **目标**：秘塔来源选择器失效时，答案照常返回；抓取失败显式标注。
 
-- [ ] 新建 `tutor/archive.py`
+- [ ] 新建 `core/archive.py`
   - [ ] `write(record: dict) -> str`：追加写 `data/archive/YYYY-MM-DD.jsonl`
   - [ ] 单锁串行写 + `O_APPEND`
   - [ ] 写失败 → 日志 + `data/archive/errors.jsonl` + 计数器，**不抛给主路径**
   - [ ] `read_all(...)` / `query(...)`：按平台/时间/consumer/关键词过滤
   - [ ] `export(...)`：`jsonl` / `json`
   - [ ] `fold_stats(...)`：按 §4.4 规则折叠
-- [ ] `tutor/async_ask.py`
+- [ ] `core/async_ask.py`
   - [ ] `wait_answer()` 之后立刻写归档（先写 answer，后补 thinking/sources）
   - [ ] `get_thinking()` / `get_sources()` 包 try，失败写 `capture` 状态
   - [ ] `wait_answer()` 失败 → 不产生归档记录
   - [ ] 保留 `record_call` 直到步骤 2（对拍用）
-- [ ] `tutor/ask.py`（同步路径）：同样处理
+- [ ] `core/ask.py`（同步路径）：同样处理
 - [ ] 测试
   - [ ] 单测：`archive.write` 往返、坏行跳过、折叠规则
   - [ ] e2e：mock 站点全链路，归档条数 == 调用次数
@@ -43,9 +43,9 @@
 
 ## 步骤 2：统计改为折叠归档
 
-- [ ] `tutor/tasks.py::usage_stats()` 改为读归档折叠
-- [ ] `tutor/sessions.py`：token 字段改为读时聚合，移除单独累加
-- [ ] `tutor/tasks.py`：移除记账职责，保留任务进度（`submit`/`get_task`/`task_log`）
+- [ ] `core/tasks.py::usage_stats()` 改为读归档折叠
+- [ ] `core/sessions.py`：token 字段改为读时聚合，移除单独累加
+- [ ] `core/tasks.py`：移除记账职责，保留任务进度（`submit`/`get_task`/`task_log`）
 - [ ] 对拍测试：新旧统计在归档完整时结果一致
 - [ ] **验收**：同一段归档 → 统计一致；归档缺一条 → 统计只反映存在的
 

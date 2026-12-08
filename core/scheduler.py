@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 import time
 
-from tutor.hub import BrowserHub
+from core.hub import BrowserHub
 
 
 # ============ 冷却（Cooldown）============
@@ -104,7 +104,7 @@ class Scheduler:
 
     def status(self) -> dict:
         """调度运行态（供管理面板）：冷却中 + 持久会话池规模。"""
-        from tutor.sessions import pool
+        from core.sessions import pool
 
         return {
             "cooling": self.cooldown.status(),

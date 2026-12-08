@@ -16,8 +16,8 @@ import json
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from tutor.async_ask import ask_llm_async
-from tutor.config import get_timeout, load_providers
+from core.async_ask import ask_llm_async
+from core.config import get_timeout, load_providers
 
 # 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
 _SERVER_DESCRIPTION = (
@@ -101,7 +101,7 @@ async def aiweb2mcp_handshake(
     """
     import uuid
 
-    from tutor.sessions import pool
+    from core.sessions import pool
 
     providers = load_providers()
     if not platform:
@@ -170,8 +170,8 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
     if not token:
         return NEED_TOKEN
 
-    from tutor.sessions import pool
-    from tutor.scheduler import scheduler
+    from core.sessions import pool
+    from core.scheduler import scheduler
 
     platform, model = pool.binding(token)
     if not platform:
@@ -203,8 +203,8 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
     if not token:
         return NEED_TOKEN
 
-    from tutor.sessions import pool
-    from tutor.scheduler import scheduler
+    from core.sessions import pool
+    from core.scheduler import scheduler
 
     platform, model = pool.binding(token)
     if not platform:
@@ -229,7 +229,7 @@ async def list_web_llms(ctx: Context) -> str:
 
     握手前先调这个，看有哪些上游可选。停用的平台不出现。
     """
-    from tutor.hub import enabled_platforms
+    from core.hub import enabled_platforms
 
     providers = load_providers()
     out = []

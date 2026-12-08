@@ -8,7 +8,7 @@
 import threading
 import time
 
-from tutor.scheduler import Cooldown, Scheduler
+from core.scheduler import Cooldown, Scheduler
 
 
 # ---- 冷却 ----

@@ -15,9 +15,9 @@ import json
 from pathlib import Path
 from urllib.parse import urlparse
 
-from tutor.browser import BrowserSession
-from tutor.task_gate import gate
-from tutor.config import DATA_DIR, load_providers
+from core.browser import BrowserSession
+from core.task_gate import gate
+from core.config import DATA_DIR, load_providers
 
 DEFAULT_EXPORT = DATA_DIR / "login_state_export.json"
 

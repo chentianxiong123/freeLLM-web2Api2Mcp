@@ -13,9 +13,9 @@ import time
 
 from playwright.sync_api import Locator, Page
 
-from tutor.platform import IS_MACOS
+from core.platform import IS_MACOS
 
-from tutor.config import Provider
+from core.config import Provider
 
 
 class SelectorError(RuntimeError):

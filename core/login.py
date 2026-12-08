@@ -5,8 +5,8 @@ from __future__ import annotations
 import subprocess
 import sys
 
-from tutor.config import ROOT, get_provider
-from tutor.platform import IS_WINDOWS
+from core.config import ROOT, get_provider
+from core.platform import IS_WINDOWS
 
 
 def start_login(key: str, mode: str = "login") -> dict:
@@ -16,7 +16,7 @@ def start_login(key: str, mode: str = "login") -> dict:
     # start_new_session 是 POSIX 参数，Windows 的 Popen 不支持（会报错）
     popen_kw = {} if IS_WINDOWS else {"start_new_session": True}
     subprocess.Popen(
-        [sys.executable, "-m", "tutor.login_worker", key, "--mode", mode],
+        [sys.executable, "-m", "core.login_worker", key, "--mode", mode],
         cwd=str(ROOT),
         stdout=log_f,
         stderr=log_f,

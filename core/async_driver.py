@@ -12,11 +12,11 @@ import time
 
 from playwright.async_api import Locator, Page
 
-from tutor.platform import IS_MACOS
+from core.platform import IS_MACOS
 
-from tutor.config import Provider
-from tutor import sysapi
-from tutor.driver import (
+from core.config import Provider
+from core import sysapi
+from core.driver import (
     CAPTCHA_SELECTORS,
     CAPTCHA_WAIT,
     CaptchaError,

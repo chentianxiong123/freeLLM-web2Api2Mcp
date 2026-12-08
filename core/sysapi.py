@@ -15,8 +15,8 @@
 
 from __future__ import annotations
 
-from tutor import ask as _ask
-from tutor.browser import notify_captcha, notify_done
+from core import ask as _ask
+from core.browser import notify_captcha, notify_done
 
 
 def check_login(platform: str) -> bool:
@@ -32,7 +32,7 @@ def check_login(platform: str) -> bool:
 
 
 def _notify_enabled(kind: str) -> bool:
-    from tutor.config import get_notify_flags
+    from core.config import get_notify_flags
     f = get_notify_flags()
     return f["notify"] and f[kind]
 

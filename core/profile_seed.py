@@ -20,8 +20,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from tutor.config import PROFILES_DIR, get_browser
-from tutor.platform import IS_WINDOWS
+from core.config import PROFILES_DIR, get_browser
+from core.platform import IS_WINDOWS
 
 # 登录态三件套（+ Cookies 的 journal/wal —— SQLite 写入可能用它们）
 _LOGIN_FILES = ("Cookies", "Cookies-journal", "Cookies-wal", "Cookies-shm")

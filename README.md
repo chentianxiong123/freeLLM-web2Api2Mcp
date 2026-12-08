@@ -43,13 +43,13 @@
 
 Python 3.10+ · Playwright（复用本机 Chrome/Edge）· FastAPI · mcp SDK · React/Vite 管理台。
 
-核心层 `tutor/` 原创（MIT），`tutor_platforms_data.json` 是实测回填的选择器数据
+核心层 `core/` 原创（MIT），`tutor_platforms_data.json` 是实测回填的选择器数据
 （功能性事实，来源见 LICENSE）。
 
 ## 目录
 
 ```
-tutor/                 原创核心层
+core/                 原创核心层
 ├── config.py          平台配置 + 全局设置（浏览器/模式/间隔/超时）
 ├── browser.py         系统浏览器 + 反指纹 + profile 锁 + 窗口隐藏
 ├── driver.py          同步 driver（选择器/抓答案/思考区/来源）

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tutor.task_gate import TaskGate, TaskGateError
+from core.task_gate import TaskGate, TaskGateError
 
 
 def test_idle_allows_all():
@@ -104,12 +104,12 @@ def test_release_does_not_go_negative():
 # ---- login（登录窗口，独立进程 → 标记文件互斥）------------------------
 
 def test_login_marker_rejects_chat(monkeypatch, tmp_path):
-    import tutor.login_gate as lg
-    from tutor.config import DATA_DIR
+    import core.login_gate as lg
+    from core.config import DATA_DIR
     marker_file = tmp_path / "login_marker.json"
     monkeypatch.setattr(lg, "MARKER", marker_file)
     # task_gate 用 `from ... import login_active` 绑进自己命名空间，必须 patch 那里
-    import tutor.task_gate as tg
+    import core.task_gate as tg
     monkeypatch.setattr(tg, "login_active", lambda: True)
     with pytest.raises(TaskGateError):
         tg.gate.acquire_chat()
@@ -125,7 +125,7 @@ def test_login_marker_rejects_chat(monkeypatch, tmp_path):
 def test_login_marker_pid_alive(monkeypatch, tmp_path):
     import json
     import os
-    import tutor.login_gate as lg
+    import core.login_gate as lg
     marker_file = tmp_path / "login_marker.json"
     monkeypatch.setattr(lg, "MARKER", marker_file)
     # 活着的 PID（自己）→ active

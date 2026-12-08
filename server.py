@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 
-from tutor.mcp import mcp, run_http
+from core.mcp import mcp, run_http
 
 
 def main() -> None:

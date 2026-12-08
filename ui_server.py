@@ -25,16 +25,16 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from tutor import ask
-from tutor import archive as tutor_archive
-from tutor import cookies
-from tutor import login as tutor_login
-from tutor.login_gate import login_active
-from tutor import sessions
-from tutor import tasks
-from tutor.task_gate import TaskGateError
-from tutor.scheduler import scheduler
-from tutor.config import (
+from core import ask
+from core import archive as tutor_archive
+from core import cookies
+from core import login as tutor_login
+from core.login_gate import login_active
+from core import sessions
+from core import tasks
+from core.task_gate import TaskGateError
+from core.scheduler import scheduler
+from core.config import (
     ROOT,
     drop_platform_model,
     get_browser,
@@ -80,7 +80,7 @@ app = FastAPI(title="AIweb2mcp 控制台")
 # 避免多开端口（8787/8788/8789 会撞），MCP 与 UI 共享同一进程/hub/会话
 from contextlib import asynccontextmanager  # noqa: E402
 
-from tutor.mcp import mcp as mcp_server  # noqa: E402
+from core.mcp import mcp as mcp_server  # noqa: E402
 
 _mcp_app = mcp_server.streamable_http_app(
     streamable_http_path="/", stateless_http=False
@@ -92,12 +92,12 @@ async def _lifespan(app: FastAPI):
     # MCP session manager 的 task group 靠 lifespan 初始化（mount 子 app 不会自动跑）
     async with _mcp_app.router.lifespan_context(_mcp_app):
         # 种子 → 工作副本（登录态软链回种子；垃圾留在副本，用完即删）
-        from tutor.profile_seed import prepare_work
+        from core.profile_seed import prepare_work
         w = prepare_work()
         print(f"[profile] 工作副本就绪: {w}（登录态软链回种子）", flush=True)
         yield
         # 服务关闭时删工作副本
-        from tutor.profile_seed import discard_work
+        from core.profile_seed import discard_work
         discard_work()
         print("[profile] 工作副本已删，种子保留登录态", flush=True)
 
@@ -112,7 +112,7 @@ async def auth_middleware(request: Request, call_next):
 
     静态资源（/assets/*、/）和 /api/login 放行，否则页面都打不开。
     """
-    from tutor.config import get_password
+    from core.config import get_password
     password = get_password()
     path = request.url.path
     if password and (path.startswith("/api/") or path.startswith("/mcp/")) \
@@ -128,7 +128,7 @@ async def auth_middleware(request: Request, call_next):
 @app.post("/api/login")
 def api_login(req: dict) -> dict:
     """校验密码；成功返回 ok，前端存 localStorage。"""
-    from tutor.config import get_password
+    from core.config import get_password
     password = get_password()
     if not password or req.get("password") == password:
         return {"ok": True}
@@ -692,8 +692,8 @@ def api_login_start(key: str, mode: str = "login") -> dict:
     服务浏览器活着 → 409 拒绝：两个 Chrome 抢同一个 profile 会互杀。
     用户须先关服务浏览器（面板上的「关闭浏览器」按钮）。
     """
-    from tutor.hub import BrowserHub
-    from tutor.task_gate import TaskGateError
+    from core.hub import BrowserHub
+    from core.task_gate import TaskGateError
     st = BrowserHub.instance().status()
     if st["running"]:
         raise HTTPException(
@@ -712,7 +712,7 @@ def api_login_check(key: str) -> dict:
 
     闸门：与问答/归档互斥——同一时间只允许一类任务。冲突时返回 409 + 原因。
     """
-    from tutor.task_gate import TaskGateError
+    from core.task_gate import TaskGateError
     try:
         return ask.check_login(key)
     except TaskGateError as e:
@@ -803,7 +803,7 @@ async def api_session_open(req: SessionReq) -> dict:
 async def _open_session_bg(url: str, platform: str) -> None:
     """后台真正执行打开（失败只通知，不影响主流程）。"""
     try:
-        from tutor.hub import BrowserHub
+        from core.hub import BrowserHub
 
         await BrowserHub.instance().open_session(url)
     except Exception:  # noqa: BLE001 - 试探性操作，失败不阻断
@@ -848,7 +848,7 @@ async def _gate_error_handler(request: Request, exc: TaskGateError) -> JSONRespo
 @app.post("/api/browser/stop")
 async def api_browser_stop() -> dict:
     """关闭服务浏览器（用户要开登录窗口前先关它）。懒启动：下次用时自动再起。"""
-    from tutor.hub import BrowserHub
+    from core.hub import BrowserHub
     await BrowserHub.instance().close()
     return {"ok": True, "running": BrowserHub.instance().status()["running"]}
 
@@ -856,7 +856,7 @@ async def api_browser_stop() -> dict:
 @app.get("/api/browser/status")
 def api_browser_status() -> dict:
     """工作浏览器状态：是否在跑、模式、各平台页面 URL。"""
-    from tutor.hub import BrowserHub
+    from core.hub import BrowserHub
     return BrowserHub.instance().status()
 
 
@@ -866,7 +866,7 @@ def api_gate_status() -> dict:
 
     同一时间只允许一类任务（问答 / 归档 / 登录检测）——禁止两个一起用。
     """
-    from tutor.task_gate import gate
+    from core.task_gate import gate
     return gate.status()
 
 
@@ -883,7 +883,7 @@ async def api_archive_start(req: ArchiveStartReq) -> dict:
 
     闸门：归档与问答/登录检测互斥——有别的任务在跑就直接报错，不排队。
     """
-    from tutor.task_gate import TaskGateError
+    from core.task_gate import TaskGateError
     try:
         return tutor_archive.archive_start(req.platform, req.tier, req.limit)
     except TaskGateError as e:
@@ -961,7 +961,7 @@ def spa_fallback(full_path: str) -> HTMLResponse:
 def main() -> None:
     import uvicorn
 
-    from tutor.config import get_host, get_port
+    from core.config import get_host, get_port
     parser = argparse.ArgumentParser(description="AIweb2mcp 控制台")
     parser.add_argument("--host", default=None, help="监听地址（默认读 settings.host）")
     parser.add_argument("--port", type=int, default=None, help="监听端口（默认读 settings.port）")

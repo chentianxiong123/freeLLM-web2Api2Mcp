@@ -8,7 +8,7 @@
 （platform 是参数），全部自动复用。
 
 新供应商接入只需 3 步：
-  1. 实现驱动接口（可参考 tutor/async_driver.py 的 AsyncWebDriver）
+  1. 实现驱动接口（可参考 core/async_driver.py 的 AsyncWebDriver）
   2. register("<平台key>", 驱动类)   —— 在驱动模块导入时注册
   3. 在 tutor_platforms_data.json 加配置（URL / 登录 / 模型 / 思考区 / 来源区）
 之后下游握手时选它即可（list_web_llms 会列出来），webchat 自动生效。
@@ -33,7 +33,7 @@ def get_driver(platform: str) -> type:
 def _bootstrap() -> None:
     """内置注册：秘塔。新供应商在自身驱动模块里 register()。"""
     global _DEFAULT
-    from tutor.async_driver import AsyncWebDriver  # noqa: PLC0415 - 惰性避免循环导入
+    from core.async_driver import AsyncWebDriver  # noqa: PLC0415 - 惰性避免循环导入
 
     _DEFAULT = AsyncWebDriver
     _DRIVERS.setdefault("metaso", AsyncWebDriver)

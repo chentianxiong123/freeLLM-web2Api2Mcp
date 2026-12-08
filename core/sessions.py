@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from tutor.config import DATA_DIR
+from core.config import DATA_DIR
 
 SESSIONS_FILE = DATA_DIR / "sessions.json"
 

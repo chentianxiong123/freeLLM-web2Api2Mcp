@@ -1,6 +1,6 @@
 """登录标记（跨进程）：登录窗口开着 → 服务必须拒绝。
 
-登录是独立进程（tutor/login_worker），内存闸门跨进程不可见。
+登录是独立进程（core/login_worker），内存闸门跨进程不可见。
 用标记文件 data/login_marker.json：登录进程启动写 PID，退出删；
 服务侧检查「标记存在且 PID 活着」→ 拒绝服务任务。
 """
@@ -13,7 +13,7 @@ import os
 import time
 from pathlib import Path
 
-from tutor.config import DATA_DIR
+from core.config import DATA_DIR
 
 MARKER: Path = DATA_DIR / "login_marker.json"
 

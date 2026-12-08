@@ -15,11 +15,11 @@ from typing import Iterator
 
 from playwright.sync_api import BrowserContext, sync_playwright
 
-from tutor.config import get_browser, get_cdp_url, get_headless, get_mode
-from tutor.lock import ProfileLock
-from tutor.platform import IS_MACOS, IS_WINDOWS
-from tutor.profile_seed import lock_path as profile_lock_path
-from tutor.profile_seed import prepare_work
+from core.config import get_browser, get_cdp_url, get_headless, get_mode
+from core.lock import ProfileLock
+from core.platform import IS_MACOS, IS_WINDOWS
+from core.profile_seed import lock_path as profile_lock_path
+from core.profile_seed import prepare_work
 
 # 反自动化指纹（通用技巧）：掩盖 webdriver / 伪装 chrome / plugins / languages
 STEALTH = """() => {
@@ -143,7 +143,7 @@ class BrowserSession:
         persistent 模式用 profile 锁（与登录窗口互斥）；进程结束 flock 自动释放。
         """
         if get_mode() == "cdp" and get_cdp_url():
-            lock_path = str(Path(tempfile.gettempdir()) / "tutor-cdp.lock")
+            lock_path = str(Path(tempfile.gettempdir()) / "aiweb2mcp-cdp.lock")
         else:
             lock_path = profile_lock_path()
         if self._lock is None:

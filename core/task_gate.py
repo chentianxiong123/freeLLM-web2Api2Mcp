@@ -11,13 +11,13 @@
 设计要点：
 - **不等待，直接明确报错**。不排队、不静默降级——闸门拒绝时给出原因。
 - 纯属性 + GIL 保护，无锁无等待 → 不会死锁。
-- login 是独立进程（tutor/login_worker），内存字段跨进程不可见 → 用磁盘标记
-  （tutor/login_gate.login_active()：标记存在且 PID 活着）。
+- login 是独立进程（core/login_worker），内存字段跨进程不可见 → 用磁盘标记
+  （core/login_gate.login_active()：标记存在且 PID 活着）。
 """
 
 from __future__ import annotations
 
-from tutor.login_gate import login_active
+from core.login_gate import login_active
 
 
 class TaskGateError(RuntimeError):

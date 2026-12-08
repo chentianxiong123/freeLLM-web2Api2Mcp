@@ -1,7 +1,7 @@
 """轮询任务单元测试：TaskStore 生命周期 / TTL / submit 返回 task_id。"""
 import time
 
-from tutor.tasks import TaskStore, get_task, submit
+from core.tasks import TaskStore, get_task, submit
 
 
 def test_task_store_lifecycle():
@@ -43,7 +43,7 @@ def test_record_call_cached_grows_with_history(tmp_path, monkeypatch):
 
     用户的例子：轮1 发10 输出20 → 累积30；轮2 缓存30；轮3 缓存65。
     """
-    import tutor.tasks as T
+    import core.tasks as T
 
     monkeypatch.setattr(T, "_USAGE_FILE", tmp_path / "usage.json")
     monkeypatch.setattr(T, "_LOG_FILE", tmp_path / "tasks.json")
@@ -69,7 +69,7 @@ def test_record_call_cached_grows_with_history(tmp_path, monkeypatch):
 
 def test_record_call_history_always_advances(tmp_path, monkeypatch):
     """每次调用都真打上游 → history 必然推进（无本地缓存分支）。"""
-    import tutor.tasks as T
+    import core.tasks as T
 
     monkeypatch.setattr(T, "_USAGE_FILE", tmp_path / "usage.json")
     monkeypatch.setattr(T, "_LOG_FILE", tmp_path / "tasks.json")
@@ -87,7 +87,7 @@ def test_record_call_history_always_advances(tmp_path, monkeypatch):
 
 def test_record_call_body_only(tmp_path, monkeypatch):
     """主功能只抓正文：思考区/搜索结果不再采集，账只按 prompt/answer 算。"""
-    import tutor.tasks as T
+    import core.tasks as T
 
     monkeypatch.setattr(T, "_USAGE_FILE", tmp_path / "usage.json")
     monkeypatch.setattr(T, "_LOG_FILE", tmp_path / "tasks.json")

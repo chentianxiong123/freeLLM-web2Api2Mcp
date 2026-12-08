@@ -1,6 +1,6 @@
 # 平台驱动抽象：加新供应商只需 3 步
 
-主流程（`tutor/async_ask.py`）只依赖 `tutor/drivers.py` 的 `get_driver(platform)`，
+主流程（`core/async_ask.py`）只依赖 `core/drivers.py` 的 `get_driver(platform)`，
 **不 import 任何具体驱动**。会话 / 用量日志 / MCP 工具全部是平台参数化
 （`platform` 是参数），所以换/加供应商不用改这些通用层。
 
@@ -20,13 +20,13 @@
 
 ## 加新供应商 3 步
 
-1. **实现驱动**：参考 `tutor/async_driver.py` 的 `AsyncWebDriver`，实现接口
+1. **实现驱动**：参考 `core/async_driver.py` 的 `AsyncWebDriver`，实现接口
    `new_chat / set_model / send / resume / goto_session / current_cid / wait_answer / pick_input`
    （驱动类构造签名：`(page, provider, headless=False)`）。
 
 2. **注册**：在驱动模块导入时 `register("<平台key>", 驱动类)`，例如：
    ```python
-   from tutor.drivers import register
+   from core.drivers import register
    register("doubao", DoubaoDriver)
    ```
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 import time
 
-from tutor.platform import IS_WINDOWS
+from core.platform import IS_WINDOWS
 
 if not IS_WINDOWS:
     import fcntl
