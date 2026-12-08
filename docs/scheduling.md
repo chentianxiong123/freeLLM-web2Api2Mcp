@@ -7,7 +7,7 @@
 
 | 原则 | 说明 |
 |---|---|
-| **平台由下游选** | 握手时 `web2mcp_handshake(platform, model)` 选定，**定死**不再换 |
+| **平台由下游选** | 握手时 `aiweb2mcp_handshake(platform, model)` 选定，**定死**不再换 |
 | **同平台串行** | 同一平台同时只有一个请求（风控：平台怕并发/高频异常） |
 | **跨平台并发** | 不同平台真并发（metaso 卡住时 deepseek 不用等） |
 | **不换平台** | 上游挂了就在冷却期后重试，**不偷偷换一个**——换平台 = 新会话 = 上下文没了 |
@@ -18,7 +18,7 @@
 ## 2. 架构
 
 ```
-下游握手：web2mcp_handshake(platform="metaso", model="简洁")
+下游握手：aiweb2mcp_handshake(platform="metaso", model="简洁")
   │
   ▼
 ① 校验平台存在 + 模式属于该平台（不合法 → 明确报错，不静默降级）

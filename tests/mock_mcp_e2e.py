@@ -145,7 +145,7 @@ async def mcp_flow() -> None:
             print("②b 停用平台不出现在列表 ✓")
 
             # ---- 握手：显式选平台+模式 ----
-            h = txt(await s.call_tool("web2mcp_handshake",
+            h = txt(await s.call_tool("aiweb2mcp_handshake",
                                       {"platform": "deepseek", "model": "深度思考"}))
             token = re.search(r"`([^`]+)`", h).group(1)
             print("③ 握手 token:", token)
@@ -159,9 +159,9 @@ async def mcp_flow() -> None:
             print("④ 绑定落盘:", mine[0]["platform"], "/", mine[0]["model"])
 
             # ---- 缺平台要报错引导 ----
-            bad = txt(await s.call_tool("web2mcp_handshake", {}))
+            bad = txt(await s.call_tool("aiweb2mcp_handshake", {}))
             assert "必须指定" in bad, bad
-            bad2 = txt(await s.call_tool("web2mcp_handshake",
+            bad2 = txt(await s.call_tool("aiweb2mcp_handshake",
                                          {"platform": "deepseek", "model": "不存在"}))
             assert "不支持模式" in bad2, bad2
             print("⑤ 握手校验 ✓（缺平台/错模式都有明确提示）")
@@ -201,7 +201,7 @@ async def mcp_flow() -> None:
                   f"tokens={s1['tokens_in']}/{s1['tokens_out']} title={s1['title']!r}")
 
             # ---- 换 token = 换会话（新绑定，旧绑定保留）----
-            h2 = txt(await s.call_tool("web2mcp_handshake",
+            h2 = txt(await s.call_tool("aiweb2mcp_handshake",
                                        {"platform": "deepseek-slow", "model": "智能搜索"}))
             t2 = re.search(r"`([^`]+)`", h2).group(1)
             assert t2 != token

@@ -11,7 +11,7 @@
 ├─ scheduler.py    per-platform 锁 + 冷却（platform 参数）
 ├─ sessions.py     会话池（token → 上游会话，含绑定的平台/模式）
 ├─ tasks.py        用量日志（record_call/log_task/usage_stats，platform 参数）
-├─ mcp.py          web2mcp_handshake/webchat/list_web_llms（配置驱动，非硬编码）
+├─ mcp.py          aiweb2mcp_handshake/webchat/list_web_llms（配置驱动，非硬编码）
 └─ drivers.py      get_driver(platform) 注册表
 
 平台相关（每个供应商一份）

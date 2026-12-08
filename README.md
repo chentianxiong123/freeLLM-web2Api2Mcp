@@ -1,4 +1,4 @@
-# AIweb2mcp
+# AIaiweb2mcp
 
 > 把网页版大模型接成 MCP 工具，并**如实统计上游 token 消耗**。
 
@@ -25,11 +25,11 @@
 |---|---|---|
 | v1 | DeepSeek/Qwen 网页端 → OpenAI API 代理 | 🪦 归档（见 LEGACY.md） |
 | v2 | 同一项目改为 MCP Server | 🪦 归档 |
-| **v3（当前，tag v9）** | 原创 AIweb2mcp 核心 + 管理台 + MCP 工具 + token 账 | 🟢 主线 |
+| **v3（当前，tag v9）** | 原创 AIaiweb2mcp 核心 + 管理台 + MCP 工具 + token 账 | 🟢 主线 |
 
 ## 核心能力
 
-- **MCP 工具（4 个）**：`list_web_llms` / `web2mcp_handshake` / `webchat` / `webchat_detailed`
+- **MCP 工具（4 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat` / `webchat_detailed`
 - **握手定死上游**：一个 token = 一个 (平台, 模式) = 一个持久会话，终身复用
 - **token 账**：OpenAI 口径（cached + new_input / answer + thinking）、高估系数、
   每轮日志 + 会话累积账，落盘重启不丢
@@ -100,7 +100,7 @@ cd web && pnpm install && pnpm build && cd ..
 ## MCP 接入（三步）
 
 1. `list_web_llms()` —— 看有哪些**已启用**上游
-2. `web2mcp_handshake(platform="metaso", model="简洁")` —— 选定上游，拿 token
+2. `aiweb2mcp_handshake(platform="metaso", model="简洁")` —— 选定上游，拿 token
 3. `webchat(prompt="...", token="<上一步的token>")` —— 提问；**整个对话复用同一个 token**
    （重新握手 = 新会话 = 上下文重来）
 

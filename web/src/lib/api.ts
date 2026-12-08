@@ -49,10 +49,10 @@ export interface TaskStatus {
 }
 
 /** 访问密码存 localStorage；每次请求带 Bearer */
-export const getPassword = () => localStorage.getItem('web2mcp_password') || ''
+export const getPassword = () => localStorage.getItem('aiweb2mcp_password') || ''
 export const setPasswordLocal = (v: string) => {
-  if (v) localStorage.setItem('web2mcp_password', v)
-  else localStorage.removeItem('web2mcp_password')
+  if (v) localStorage.setItem('aiweb2mcp_password', v)
+  else localStorage.removeItem('aiweb2mcp_password')
 }
 function authHeaders(): Record<string, string> {
   const p = getPassword()

@@ -49,7 +49,7 @@
 ## 形态
 
 ```
-握手：web2mcp_handshake(platform="deepseek", model="")
+握手：aiweb2mcp_handshake(platform="deepseek", model="")
         → 校验平台可用 → 绑 (platform, model) → 发 token
         → 落盘 data/sessions.json
 

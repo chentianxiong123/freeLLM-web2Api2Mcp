@@ -1,4 +1,4 @@
-"""Web2MCP MCP server 入口（网页版 LLM → MCP 工具）。
+"""aiweb2mcp MCP server 入口（网页版 LLM → MCP 工具）。
 
 运行方式:
     python server.py                          # stdio 传输(供 MCP 客户端直接连接)
@@ -14,7 +14,7 @@ from tutor.mcp import mcp, run_http
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Web2MCP MCP server")
+    parser = argparse.ArgumentParser(description="aiweb2mcp MCP server")
     parser.add_argument(
         "--http",
         action="store_true",

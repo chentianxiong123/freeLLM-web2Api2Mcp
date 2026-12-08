@@ -111,7 +111,7 @@ def _platforms() -> dict:
 
 
 async def _handshake(s: ClientSession, platform: str, model: str = "") -> str:
-    h = txt(await s.call_tool("web2mcp_handshake", {"platform": platform, "model": model}))
+    h = txt(await s.call_tool("aiweb2mcp_handshake", {"platform": platform, "model": model}))
     return re.search(r"`([^`]+)`", h).group(1)
 
 

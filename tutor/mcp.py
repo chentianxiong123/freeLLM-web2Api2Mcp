@@ -4,7 +4,7 @@
 
 流程：
     list_web_llms()                    列可选上游（平台 + 各平台支持的模式）
-    web2mcp_handshake(platform, model) 选定上游 → 拿 token（持久化绑定）
+    aiweb2mcp_handshake(platform, model) 选定上游 → 拿 token（持久化绑定）
     webchat(prompt, token)             提问；token 决定用哪个上游、复用哪个会话
 
 一个 token = 一个 (平台, 模式) = 一个上游会话，握手后定死。
@@ -25,7 +25,7 @@ _SERVER_DESCRIPTION = (
 )
 
 _SERVER_INSTRUCTIONS = """\
-Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘塔等）包装成 MCP 工具。
+aiweb2mcp：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘塔等）包装成 MCP 工具。
 
 ## ⚠️ 最重要的一条：token 必须复用，不要每次都握手
 
@@ -38,7 +38,7 @@ Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘�
 
 ## 使用流程
 1. 先调 `list_web_llms()` 看有哪些**已启用**的上游可选（平台 + 极简说明 + 模式）。
-2. 调 `web2mcp_handshake(platform="deepseek", model="")` **一次**，
+2. 调 `aiweb2mcp_handshake(platform="deepseek", model="")` **一次**，
    选定一个上游，拿回一个专属 token（model 可空 = 该平台默认模式）。
 3. 之后**所有** `webchat(prompt, token)` 都用这同一个 token。
 
@@ -47,7 +47,7 @@ Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘�
 
 ## 工具
 - `list_web_llms()`  列出已启用的上游（平台 + 说明 + 模式），无需 token
-- `web2mcp_handshake(platform, model)` **只在开始时调一次**，选定上游并拿 token
+- `aiweb2mcp_handshake(platform, model)` **只在开始时调一次**，选定上游并拿 token
 - `webchat(prompt, token)` 提问，token 决定用哪个上游
 - `webchat_detailed(prompt, token)` 同 webchat，但 JSON 结构化返回思考区/引用来源（一般用不到）
 
@@ -66,13 +66,13 @@ Web2MCP：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘�
 # 由这里返回**明确引导**，让模型知道要先握手而不是瞎编一个。
 NEED_TOKEN = (
     "错误：缺少 token。\n\n"
-    "token **只能从 web2mcp_handshake() 获取，不要自己编造**"
+    "token **只能从 aiweb2mcp_handshake() 获取，不要自己编造**"
     "（编造的 token 每次都是新会话，不会续接）。\n"
-    "请先调用 `web2mcp_handshake()` 选定上游并拿到 token，再带上 token 重新调用本工具。"
+    "请先调用 `aiweb2mcp_handshake()` 选定上游并拿到 token，再带上 token 重新调用本工具。"
 )
 
 mcp = MCPServer(
-    "web2mcp",
+    "aiweb2mcp",
     description=_SERVER_DESCRIPTION,
     instructions=_SERVER_INSTRUCTIONS,
     version="0.2.0",
@@ -80,7 +80,7 @@ mcp = MCPServer(
 
 
 @mcp.tool()
-async def web2mcp_handshake(
+async def aiweb2mcp_handshake(
     ctx: Context,
     platform: str = "",
     model: str = "",
@@ -109,7 +109,7 @@ async def web2mcp_handshake(
         return (
             "错误：必须指定要用的上游平台。\n\n"
             f"可用平台：\n{avail}\n\n"
-            "调用 `web2mcp_handshake(platform=\"<key>\", model=\"\")` 重来。"
+            "调用 `aiweb2mcp_handshake(platform=\"<key>\", model=\"\")` 重来。"
         )
     if platform not in providers:
         avail = ", ".join(providers) or "（无）"
@@ -177,7 +177,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
     if not platform:
         return (
             "错误：这个 token 没有绑定上游。\n\n"
-            "请调用 `web2mcp_handshake(platform=\"<key>\", model=\"\")` 重新握手拿新 token。"
+            "请调用 `aiweb2mcp_handshake(platform=\"<key>\", model=\"\")` 重新握手拿新 token。"
         )
     # 绑定的上游冷却中：明确提示，不硬闯（等它恢复）
     if scheduler.cooldown.is_cooling(platform):

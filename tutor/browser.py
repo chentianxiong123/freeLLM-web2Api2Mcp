@@ -175,7 +175,7 @@ def _notify(title: str, body: str, urgency: str = "critical") -> None:
                            check=False, timeout=5)
         elif IS_MACOS:
             # macOS 原生通知中心（osascript，零依赖）
-            script = f'display notification {body} with title "Web2MCP" subtitle "{title}"'
+            script = f'display notification {body} with title "aiweb2mcp" subtitle "{title}"'
             subprocess.run(["osascript", "-e", script], check=False, timeout=5)
         else:
             subprocess.run(
@@ -197,9 +197,9 @@ def notify_captcha(platform: str) -> None:
 def notify_done(platform: str, ok: bool = True) -> None:
     """任务完成/失败通知（低优先级，不打扰）。"""
     if ok:
-        _notify("✅ Web2MCP 已回答", f"{platform} 回答完成。", urgency="low")
+        _notify("✅ aiweb2mcp 已回答", f"{platform} 回答完成。", urgency="low")
     else:
-        _notify("❌ Web2MCP 调用失败", f"{platform} 调用失败。", urgency="low")
+        _notify("❌ aiweb2mcp 调用失败", f"{platform} 调用失败。", urgency="low")
 
 
 def hide_window(page) -> None:
