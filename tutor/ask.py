@@ -133,9 +133,7 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
                 drv.set_model(model)
                 drv.send(prompt)
                 answer = drv.wait_answer(prompt, timeout=90.0)
-                # 思考区（输出的一部分）+ 引用来源（输入的一部分）
-                thinking = drv.get_thinking()
-                sources = drv.get_sources()
+                # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做）。
                 result_cid = cid or drv.current_cid()
                 result_url = page.url
             scheduler.commit(platform)
@@ -146,8 +144,7 @@ def ask_llm(platform: str, prompt: str, conversation_id: str = "", consumer: str
             # 用量日志 + 总账（与 async 路径同一口径）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,
                               model=model,
-                              duration_ms=int((time.time() - t0) * 1000),
-                              thinking=thinking, sources=sources)
+                              duration_ms=int((time.time() - t0) * 1000))
             return {"answer": answer, "conversation_id": result_cid,
                     "platform": platform, "model": model,
                     "thinking": thinking, "sources": sources}

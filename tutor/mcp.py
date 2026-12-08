@@ -191,14 +191,14 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
 
 @mcp.tool()
 async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
-    """同 webchat，但**结构化返回**：答案 + 思考区 + 引用来源 + 用量。
+    """同 webchat，但**结构化返回**：答案 + 会话标识。
 
-    给需要「答案 + 出处」或想看 token 账的下游用；普通调用继续用 webchat。
+    主功能只抓答案正文（思考区/搜索结果嗅探已移出主功能，归档功能另做），
+    所以这里没有 thinking / sources 字段。需要出处或思考区请用归档功能。
     token 复用规则同 webchat（不要每次握手）。
 
     Returns:
-        JSON：{answer, thinking, sources:[{url,title,snippet,date}],
-               conversation_id, platform, model}
+        JSON：{answer, conversation_id, platform, model}
     """
     if not token:
         return NEED_TOKEN
@@ -217,8 +217,6 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
                             timeout=get_timeout())
     return json.dumps({
         "answer": r["answer"],
-        "thinking": r.get("thinking", ""),
-        "sources": r.get("sources", []),
         "conversation_id": r.get("conversation_id", ""),
         "platform": r.get("platform", ""),
         "model": r.get("model", ""),

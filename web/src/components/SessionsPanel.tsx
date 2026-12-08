@@ -38,8 +38,6 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                 <TableHead>输入</TableHead>
                 <TableHead>输出</TableHead>
                 <TableHead>缓存命中</TableHead>
-                <TableHead>思考</TableHead>
-                <TableHead>检索</TableHead>
                 <TableHead>最近使用</TableHead>
                 <TableHead>操作</TableHead>
               </TableRow>
@@ -47,7 +45,7 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
             <TableBody>
               {sessions.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                     暂无会话绑定（下游握手后会出现在这里）
                   </TableCell>
                 </TableRow>
@@ -65,8 +63,6 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                   <TableCell className="text-right tabular-nums">{n(s.tokens_in)}</TableCell>
                   <TableCell className="text-right tabular-nums">{n(s.tokens_out)}</TableCell>
                   <TableCell className="text-right tabular-nums">{n(s.cached_tokens)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{n(s.thinking_tokens)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{n(s.retrieved_tokens)}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">
                     {new Date(s.last_used * 1000).toLocaleString()}
                   </TableCell>

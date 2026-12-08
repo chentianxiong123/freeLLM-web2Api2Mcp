@@ -28,7 +28,7 @@ export interface Settings {
   password_set?: boolean
   password?: string
   ip_whitelist?: string
-  flags?: { feature_thinking: boolean; feature_sources: boolean; feature_screenshots: boolean }
+  flags?: { feature_screenshots: boolean }
 }
 
 export interface BrowserInfo {
@@ -99,8 +99,6 @@ export interface Session {
   tokens_in?: number
   tokens_out?: number
   cached_tokens?: number
-  thinking_tokens?: number
-  retrieved_tokens?: number
   /** 成功调用次数 */
   calls?: number
   /** 首次绑定时间（判断会话年龄，过老可能已失效） */
@@ -124,10 +122,6 @@ export interface TaskLog {
   tokens_out?: number
   /** 前缀缓存命中（历史部分，上游复用） */
   cached_tokens?: number
-  /** 思考区 token（OpenAI completion_tokens_details.reasoning_tokens） */
-  thinking_tokens?: number
-  /** 引用来源条数（检索注入的信号） */
-  sources_count?: number
   duration_ms?: number
   /** 下游身份（token/名字） */
   consumer?: string
@@ -148,10 +142,6 @@ export interface UsageStats {
   tokens_out: number
   /** 前缀缓存命中 */
   cached_tokens: number
-  /** 思考区累计（OpenAI reasoning_tokens） */
-  thinking_tokens: number
-  /** 检索注入累计（引用来源估算） */
-  retrieved_tokens: number
   /** cached_tokens / tokens_in */
   cache_hit_rate: number
   by_platform: Record<string, {

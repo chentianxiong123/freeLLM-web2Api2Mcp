@@ -206,8 +206,6 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
           {s && <>
             <div className="space-y-2">
               {([
-                ['feature_thinking', t('settings.featureThinking')],
-                ['feature_sources', t('settings.featureSources')],
                 ['feature_screenshots', t('settings.featureScreenshots')],
               ] as const).map(([k, label]) => (
                 <label key={k} className="flex items-center gap-2 text-sm">

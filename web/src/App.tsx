@@ -171,7 +171,7 @@ function TasksPanel({ tasks, usage, plats }: {
             </div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_out)}</div>
             <div className="text-xs text-muted-foreground">
-              模型生成的 token · 含思考区 <span className="text-emerald-500">{n(usage?.thinking_tokens)}</span>
+              模型生成的 token · 答案正文
             </div>
           </CardContent>
         </Card>
@@ -184,7 +184,6 @@ function TasksPanel({ tasks, usage, plats }: {
             <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_in)}</div>
             <div className="text-xs text-muted-foreground">
               含前缀缓存 · 其中新增 <span className="text-sky-500">{n(newInput)}</span>
-              {usage?.retrieved_tokens ? <> · 检索 <span className="text-sky-500">{n(usage.retrieved_tokens)}</span></> : null}
             </div>
           </CardContent>
         </Card>

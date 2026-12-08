@@ -103,12 +103,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
             await drv.send(prompt)
             answer = await drv.wait_answer(prompt, timeout=timeout)
-            # 思考区（输出的一部分）+ 引用来源（输入的一部分）
-            # 功能开关：关掉就不抓（省 token/时间），账上相应字段为 0
-            from tutor.config import get_flags
-            flags = get_flags()
-            thinking = await drv.get_thinking() if flags["feature_thinking"] else ""
-            sources = await drv.get_sources() if flags["feature_sources"] else []
+            # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做，
+            # 一个 session 一个 session 从头抓到尾，连带搜索记录）。
             result_cid = cid or await drv.current_cid()
             result_url = page.url
 
@@ -121,11 +117,9 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
             # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
             tasks.record_call(platform, consumer, prompt, answer, ok=True,
                               model=model,
-                              duration_ms=int((time.time() - t0) * 1000),
-                              thinking=thinking, sources=sources)
+                              duration_ms=int((time.time() - t0) * 1000))
             return {"answer": answer, "conversation_id": result_cid,
-                    "platform": platform, "model": model,
-                    "thinking": thinking, "sources": sources}
+                    "platform": platform, "model": model}
         except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
             scheduler.on_error(platform)
             sysapi.notify(platform, False)

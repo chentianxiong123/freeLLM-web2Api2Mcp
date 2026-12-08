@@ -173,15 +173,14 @@ async def mcp_flow() -> None:
             assert "[模式：深度思考]" in a1, f"应带模式标签: {a1!r}"
             print("⑥ 第一轮:", a1[:60])
 
-            # ---- 结构化接口：webchat_detailed 返回答案 + 思考 + 来源 ----
+            # ---- 结构化接口：webchat_detailed 返回答案 + 会话标识 ----
+            # 主功能只抓正文：thinking/sources 已随嗅探移出主功能（归档功能另做）
             det = json.loads(txt(await s.call_tool(
                 "webchat_detailed", {"prompt": "结构化测试", "token": token})))
-            assert det["answer"] and det["thinking"] and det["sources"], det
+            assert det["answer"], det
             assert det["platform"] == "deepseek" and det["model"] == "深度思考", det
-            assert all(k in det["sources"][0] for k in
-                       ("url", "title", "snippet", "date")), det["sources"][:1]
-            print(f"⑥b 结构化接口 ✓ thinking={len(det['thinking'])}字 "
-                  f"sources={len(det['sources'])}条")
+            assert "thinking" not in det and "sources" not in det, det
+            print("⑥b 结构化接口 ✓ 只含正文与会话标识")
 
             # ---- 第二轮：续接同一会话 ----
             a2 = txt(await s.call_tool("webchat",
@@ -241,14 +240,14 @@ async def mcp_flow() -> None:
                 assert row.get("model") == "深度思考", row
             print(f"⑫ 用量日志 {len(mine_t)} 条 ✓（含 token 账 + model）")
 
-            # 思考区 → 输出；来源 → 输入（OpenAI 口径）
-            assert any(r.get("thinking_tokens", 0) > 0 for r in mine_t), mine_t
-            assert all(r.get("sources_count", 0) > 0 for r in mine_t), mine_t
+            # 主功能只抓正文：思考区/来源字段已不存在（嗅探移出主功能，归档功能另做）
+            for row in mine_t:
+                assert "thinking_tokens" not in row and "sources_count" not in row, row
             usage = json.load(urllib.request.urlopen(f"{BASE}/api/usage", timeout=10))
-            assert usage.get("thinking_tokens", 0) > 0, usage
-            assert usage.get("retrieved_tokens", 0) > 0, usage
-            print(f"⑬ OpenAI 口径 ✓ thinking={usage['thinking_tokens']} "
-                  f"retrieved={usage['retrieved_tokens']}")
+            assert "thinking_tokens" not in usage and "retrieved_tokens" not in usage, usage
+            assert usage.get("tokens_out", 0) > 0, usage
+            assert usage.get("cached_tokens", 0) > 0, usage
+            print(f"⑬ OpenAI 口径 ✓ out={usage['tokens_out']} cached={usage['cached_tokens']}")
 
             # ---- history key = consumer:platform:model（与会话一一对应）----
             hist = usage.get("history", {})

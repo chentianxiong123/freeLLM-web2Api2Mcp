@@ -229,8 +229,6 @@ DEFAULT_SETTINGS = {
     "max_log": 10000,        # 任务日志保留条数
     "password": "",          # 访问密码（空=不启用）
     "ip_whitelist": "",      # IP 白名单（逗号分隔，空=不限）
-    "feature_thinking": True,   # 抓思考区
-    "feature_sources": True,    # 抓引用来源
     "feature_screenshots": False,  # 失败截图（预留）
     # 界面（前端即时生效）
     "theme": "system",      # light / dark / system
@@ -414,12 +412,12 @@ def set_ip_whitelist(v: str) -> None:
 def get_flags() -> dict:
     s = _settings()
     return {k: bool(s.get(k, True if k != "feature_screenshots" else False))
-            for k in ("feature_thinking", "feature_sources", "feature_screenshots")}
+            for k in ("feature_screenshots",)}
 
 
 def set_flags(d: dict) -> None:
     s = _settings()
-    for k in ("feature_thinking", "feature_sources", "feature_screenshots"):
+    for k in ("feature_screenshots",):
         if k in d:
             s[k] = bool(d[k])
     _save_settings(s)

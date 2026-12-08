@@ -4,7 +4,7 @@
 
 键就是 consumer 本身（不再是 consumer+槽）：
     {consumer: {consumer, platform, model, cid, url, title, rounds,
-                tokens_in, tokens_out, cached_tokens, thinking_tokens, retrieved_tokens,
+                tokens_in, tokens_out, cached_tokens,
                 calls, created_at, last_used}}
     - platform : 握手时选定的上游平台（定死）
     - model    : 握手时选定的模式（定死；平台不支持模式时为 ""）
@@ -90,8 +90,7 @@ class SessionPool:
             prev = self._m.get(consumer, {})
             acc = {
                 k: prev.get(k, 0) + int((usage or {}).get(k, 0))
-                for k in ("tokens_in", "tokens_out", "cached_tokens",
-                          "thinking_tokens", "retrieved_tokens", "rounds")
+                for k in ("tokens_in", "tokens_out", "cached_tokens", "rounds")
             }
             self._m[consumer] = {
                 "consumer": consumer,

@@ -85,26 +85,25 @@ def test_record_call_history_always_advances(tmp_path, monkeypatch):
     assert T.task_log()[0]["cached_tokens"] == h1  # 本轮 cached = 上轮结束时的历史
 
 
-def test_record_call_thinking_and_sources(tmp_path, monkeypatch):
-    """思考区计入输出（reasoning）；引用来源计入输入（检索注入）。"""
+def test_record_call_body_only(tmp_path, monkeypatch):
+    """主功能只抓正文：思考区/搜索结果不再采集，账只按 prompt/answer 算。"""
     import tutor.tasks as T
 
     monkeypatch.setattr(T, "_USAGE_FILE", tmp_path / "usage.json")
     monkeypatch.setattr(T, "_LOG_FILE", tmp_path / "tasks.json")
     T._LOG.clear()
 
-    T.record_call("metaso", "c1", "问题", "答案",
-                  thinking="搜索到15条结果。" + "推理" * 50,
-                  sources=[{"title": "标题", "snippet": "摘要" * 50,
-                            "url": "https://x.com", "date": "2025-01-01"}])
+    T.record_call("metaso", "c1", "问题", "答案")
     log = T.task_log()[0]
-    assert log["thinking_tokens"] > 0        # 思考区 → 输出
-    assert log["sources_count"] == 1
+    # 旧字段已随「嗅探移出主功能」删除
+    assert "thinking_tokens" not in log
+    assert "sources_count" not in log
 
     s = T.usage_stats()
-    assert s["thinking_tokens"] == log["thinking_tokens"]
-    assert s["retrieved_tokens"] > 0         # 引用来源 → 输入
-    # 检索注入只在新输入里，不进 cached（cached = 纯历史）
+    assert "thinking_tokens" not in s
+    assert "retrieved_tokens" not in s
     assert log["cached_tokens"] == 0
-    assert log["tokens_in"] > log["cached_tokens"]
+    assert log["tokens_in"] > 0        # 输入 = prompt
+    assert log["tokens_out"] > 0       # 输出 = answer 正文
+
 
