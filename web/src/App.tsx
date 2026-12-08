@@ -104,18 +104,30 @@ export default function App() {
           </div>
           {/* 工作浏览器状态：常驻显示（未起是懒启动） */}
           {browser && (
-            <Badge variant={browser.running ? 'success' : 'muted'} className="ml-auto gap-1.5">
-              <span className={`h-1.5 w-1.5 rounded-full ${browser.running ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
-              浏览器 {browser.running ? '运行中' : '未启动'}
-              {browser.running && ` · ${browser.pages.length} 个页面`}
-            </Badge>
+            <div className="ml-auto flex items-center gap-2">
+              <Badge variant={browser.running ? 'success' : 'muted'} className="gap-1.5">
+                <span className={`h-1.5 w-1.5 rounded-full ${browser.running ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
+                浏览器 {browser.running ? '运行中' : '未启动'}
+                {browser.running && ` · ${browser.pages.length} 个页面`}
+              </Badge>
+              {browser.running && (
+                <Button variant="outline" size="sm"
+                  onClick={async () => {
+                    if (!confirm('关闭服务浏览器？下次用时自动再起。')) return
+                    try { await api.browserStop(); refresh() } catch (e: any) { alert('关闭失败：' + (e?.message || e)) }
+                  }}>
+                  关闭浏览器
+                </Button>
+              )}
+            </div>
           )}
-          {/* 全局任务闸门：同一时间只跑一类任务（问答 / 归档 / 登录检测） */}
+          {/* 全局任务闸门：同一时间只跑一类任务（问答 / 归档 / 检测 / 登录） */}
           {gate && gate.busy !== 'idle' && (
             <Badge variant="warning" className="gap-1.5">
               {gate.busy === 'chat' && `问答中 ${gate.chat_active}`}
               {gate.busy === 'archive' && '归档进行中'}
               {gate.busy === 'inspect' && '登录检测中'}
+              {gate.busy === 'login' && '登录窗口开启中'}
             </Badge>
           )}
         </div>

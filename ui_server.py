@@ -29,6 +29,7 @@ from tutor import ask
 from tutor import archive as tutor_archive
 from tutor import cookies
 from tutor import login as tutor_login
+from tutor.login_gate import login_active
 from tutor import sessions
 from tutor import tasks
 from tutor.task_gate import TaskGateError
@@ -701,7 +702,22 @@ def api_vault_delete(req: VaultReq) -> dict:
 
 @app.post("/api/login/start")
 def api_login_start(key: str, mode: str = "login") -> dict:
-    """起 login_worker 子进程，弹「系统 Chrome」登录窗口。"""
+    """起 login_worker 子进程，弹「系统 Chrome」登录窗口。
+
+    服务浏览器活着 → 409 拒绝：两个 Chrome 抢同一个 profile 会互杀。
+    用户须先关服务浏览器（面板上的「关闭浏览器」按钮）。
+    """
+    from tutor.hub import BrowserHub
+    from tutor.task_gate import TaskGateError
+    st = BrowserHub.instance().status()
+    if st["running"]:
+        raise HTTPException(
+            status_code=409,
+            detail="服务浏览器正在运行，禁止开登录窗口（两者用同一个 profile，会互杀）。"
+                  "请先在面板右上角点「关闭浏览器」。",
+        )
+    if login_active():
+        raise HTTPException(status_code=409, detail="登录窗口已开着。")
     return tutor_login.start_login(key, mode)
 
 
@@ -842,6 +858,14 @@ class ArchiveStartReq(BaseModel):
 async def _gate_error_handler(request: Request, exc: TaskGateError) -> JSONResponse:
     """闸门冲突统一返回 409 + 明确原因（不落到 500）。"""
     return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.post("/api/browser/stop")
+async def api_browser_stop() -> dict:
+    """关闭服务浏览器（用户要开登录窗口前先关它）。懒启动：下次用时自动再起。"""
+    from tutor.hub import BrowserHub
+    await BrowserHub.instance().close()
+    return {"ok": True, "running": BrowserHub.instance().status()["running"]}
 
 
 @app.get("/api/browser/status")

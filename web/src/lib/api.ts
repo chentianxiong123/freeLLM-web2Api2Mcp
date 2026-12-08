@@ -106,10 +106,11 @@ export interface Session {
 
 /** 全局任务闸门：同一时间只允许一类任务（问答 / 归档 / 登录检测） */
 export interface GateStatus {
-  busy: 'idle' | 'chat' | 'archive' | 'inspect'
+  busy: 'idle' | 'chat' | 'archive' | 'inspect' | 'login'
   chat_active: number
   archive_job: string
   inspect_active: boolean
+  login_active: boolean
 }
 
 
@@ -285,6 +286,7 @@ export const api = {
   schedulerStatus: () => j<SchedulerStatus>('/api/scheduler/status'),
   gateStatus: () => j<GateStatus>('/api/gate/status'),
   browserStatus: () => j<BrowserStatus>('/api/browser/status'),
+  browserStop: () => j<{ ok: boolean; running: boolean }>('/api/browser/stop', { method: 'POST' }),
   archivePlatforms: () => j<{ platforms: string[]; tiers: string[] }>('/api/archive/platforms'),
   archiveStart: (platform: string, tier: string, limit: number) =>
     j<{ job_id: string; platform: string; tier: string }>('/api/archive/start', {

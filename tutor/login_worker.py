@@ -15,6 +15,7 @@ from playwright.sync_api import sync_playwright
 from tutor.browser import BROWSER_ARGS, STEALTH, channel
 from tutor.config import get_provider
 from tutor.lock import ProfileLock
+from tutor.login_gate import LoginMarker
 from tutor.profile_seed import lock_path as profile_lock_path
 from tutor.profile_seed import prepare_work
 
@@ -31,6 +32,10 @@ def main() -> int:
     ud = prepare_work()
     lock = ProfileLock(profile_lock_path(), timeout=0)
     lock.acquire()
+    # 登录标记：让服务侧（问答/归档/检测/再登录）知道登录开着 → 拒绝。
+    # 进程退出（含崩溃）由 atexit 自动删标记。
+    marker = LoginMarker()
+    marker.set()
 
     try:
         with sync_playwright() as pw:
@@ -83,6 +88,7 @@ def main() -> int:
                 pass
     finally:
         lock.release()
+        marker.clear()
 
     # 工作副本用完即删（登录态已通过 symlink 写回种子）
     from tutor.profile_seed import discard_work

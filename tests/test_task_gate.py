@@ -97,4 +97,41 @@ def test_release_does_not_go_negative():
     g.release_archive()
     g.release_inspect()
     assert g.status() == {"busy": "idle", "chat_active": 0,
-                           "archive_job": "", "inspect_active": False}
+                           "archive_job": "", "inspect_active": False,
+                           "login_active": False}
+
+
+# ---- login（登录窗口，独立进程 → 标记文件互斥）------------------------
+
+def test_login_marker_rejects_chat(monkeypatch, tmp_path):
+    import tutor.login_gate as lg
+    from tutor.config import DATA_DIR
+    marker_file = tmp_path / "login_marker.json"
+    monkeypatch.setattr(lg, "MARKER", marker_file)
+    # task_gate 用 `from ... import login_active` 绑进自己命名空间，必须 patch 那里
+    import tutor.task_gate as tg
+    monkeypatch.setattr(tg, "login_active", lambda: True)
+    with pytest.raises(TaskGateError):
+        tg.gate.acquire_chat()
+    with pytest.raises(TaskGateError):
+        tg.gate.acquire_archive("x")
+    with pytest.raises(TaskGateError):
+        tg.gate.acquire_inspect()
+    # 登录本身不再可开
+    with pytest.raises(TaskGateError):
+        tg.gate.acquire_login()
+
+
+def test_login_marker_pid_alive(monkeypatch, tmp_path):
+    import json
+    import os
+    import tutor.login_gate as lg
+    marker_file = tmp_path / "login_marker.json"
+    monkeypatch.setattr(lg, "MARKER", marker_file)
+    # 活着的 PID（自己）→ active
+    marker_file.write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    assert lg.login_active() is True
+    # 死 PID → 清理并 inactive
+    marker_file.write_text(json.dumps({"pid": 99999999}), encoding="utf-8")
+    assert lg.login_active() is False
+    assert not marker_file.exists()
