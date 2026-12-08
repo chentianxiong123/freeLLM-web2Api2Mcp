@@ -122,7 +122,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'settings.passwordOffHint': { zh: '关闭后任何人都能访问管理台和 MCP（仅可信网络使用）。', en: 'Anyone can then access console and MCP (trusted networks only).' },
   'settings.ipWhitelist': { zh: 'IP 白名单（逗号分隔，留空=不限）', en: 'IP allowlist (comma-separated, empty = any)' },
   'settings.featureFlags': { zh: '功能开关', en: 'Feature Flags' },
-  'settings.featureScreenshots': { zh: '失败时截图', en: 'Screenshot on failure' },
   'settings.featureHint': { zh: '关掉可省 token/磁盘；改后新请求生效。', en: 'Disable to save tokens/disk; applies to new requests.' },
 }
 

@@ -203,24 +203,7 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
           <SlidersHorizontal className="h-4 w-4" /> {t('settings.featureFlags')}
         </CardTitle></CardHeader>
         <CardContent>
-          {s && <>
-            <div className="space-y-2">
-              {([
-                ['feature_screenshots', t('settings.featureScreenshots')],
-              ] as const).map(([k, label]) => (
-                <label key={k} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={!!s.flags?.[k]}
-                    onChange={(e) => setS({ ...s,
-                      flags: { ...s.flags!, [k]: e.target.checked } } as Settings)} />
-                  {label}
-                </label>
-              ))}
-            </div>
-            <div className="mt-3 flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">{t('settings.featureHint')}</span>
-              <Button variant="outline" onClick={() => save({ flags: s.flags })}>{t('common.save')}</Button>
-            </div>
-          </>}
+          <p className="text-sm text-muted-foreground">{t('settings.featureHint')}</p>
         </CardContent>
       </Card>
 

@@ -28,7 +28,6 @@ export interface Settings {
   password_set?: boolean
   password?: string
   ip_whitelist?: string
-  flags?: { feature_screenshots: boolean }
 }
 
 export interface BrowserInfo {

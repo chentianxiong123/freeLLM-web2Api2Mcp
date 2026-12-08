@@ -229,7 +229,6 @@ DEFAULT_SETTINGS = {
     "max_log": 10000,        # 任务日志保留条数
     "password": "",          # 访问密码（空=不启用）
     "ip_whitelist": "",      # IP 白名单（逗号分隔，空=不限）
-    "feature_screenshots": False,  # 失败截图（预留）
     # 界面（前端即时生效）
     "theme": "system",      # light / dark / system
     "language": "zh-CN",    # zh-CN / en
@@ -410,17 +409,14 @@ def set_ip_whitelist(v: str) -> None:
 
 
 def get_flags() -> dict:
-    s = _settings()
-    return {k: bool(s.get(k, True if k != "feature_screenshots" else False))
-            for k in ("feature_screenshots",)}
+    """功能开关。思考区/搜索结果嗅探已移出主功能（归档功能另做），
+    失败截图从未实现——当前无任何功能开关，故返回空 dict。"""
+    return {}
 
 
 def set_flags(d: dict) -> None:
-    s = _settings()
-    for k in ("feature_screenshots",):
-        if k in d:
-            s[k] = bool(d[k])
-    _save_settings(s)
+    """当前无可用功能开关；传入的键一律忽略（不写死配置）。"""
+    return None
 
 
 def profile_dir() -> str:
