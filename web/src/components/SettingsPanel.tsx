@@ -200,15 +200,6 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
 
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4" /> {t('settings.featureFlags')}
-        </CardTitle></CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">{t('settings.featureHint')}</p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2">
           <Globe className="h-4 w-4" /> {t('settings.appearance')}
         </CardTitle></CardHeader>
         <CardContent>

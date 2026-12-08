@@ -6,8 +6,6 @@ export interface Platform {
   url: string
   logged_in: boolean
   enabled: boolean
-  /** 该平台支持的模式（握手时选） */
-  models?: string[]
 }
 
 export interface Settings {
@@ -267,12 +265,9 @@ export const api = {
     j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),
   checkLogin: (key: string) => j<{ key: string; logged_in: boolean }>(`/api/login/check?key=${key}`, { method: 'POST' }),
   startLogin: (key: string) => j<{ ok: boolean }>(`/api/login/start?key=${key}`, { method: 'POST' }),
-  ask: (platform: string, prompt: string, conversation_id = '') =>
-    j<AskResult>('/api/ask', json({ platform, prompt, conversation_id })),
   askSubmit: (platform: string, prompt: string, conversation_id = '', consumer = '') =>
     j<{ task_id: string }>('/api/ask/submit', json({ platform, prompt, conversation_id, consumer })),
   task: (tid: string) => j<TaskStatus>(`/api/task/${tid}`),
-  checkAll: () => j<{ results: unknown[]; ok: unknown[]; need: unknown[] }>('/api/check_all', { method: 'POST' }),
   exportState: () => j<{ ok: boolean; path: string }>('/api/state/export', { method: 'POST' }),
   importState: () => j<{ ok: boolean; count: number }>('/api/state/import', { method: 'POST' }),
   // 管理控制台
