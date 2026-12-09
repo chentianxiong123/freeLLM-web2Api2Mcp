@@ -358,7 +358,7 @@ function submit(){
   showTyping();
   // **提问走真实后端**：服务器记录 (start,end) 与并发峰值 → 证明并发行为
   fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'},
-                 body:JSON.stringify({q:text, mode:currentMode, path:location.pathname})})
+                 body:JSON.stringify({q:text, mode:currentMode, path:location.pathname, sid:uuid})})
     .then(r=>r.json())
     .then(d=>{
       document.querySelectorAll('#loading, .typing').forEach(n=>n.remove());
@@ -384,6 +384,99 @@ if (!uuid) uuid=rid();
 renderList();
 render();
 </script></body></html>"""
+
+
+
+
+# ---- 归档：服务端会话存储（秘塔同格式）----
+# 原来 sources/thinking 只在前端 localStorage，服务端 /ask 拿不到 → 归档 API 无数据。
+# 现在服务端也生成一份并按 session 存，暴露秘塔同格式归档 API，
+# 让 MetasoAdapter（页面内 fetch）能对 mock 跑完整归档流程。
+import random as _random
+import uuid as _uuid
+import threading as _threading
+
+_SRC_DOMAINS = ['Cntestec', '安全内参', 'API7.ai', 'shuttleai.com', '知乎', 'CSDN',
+                '掘金', 'docs.python.org', 'github.com', 'stackoverflow.com']
+_SRC_TITLES = ['loading', 'Preventing API Scraping and Abuse',
+               'The ShuttleAI API Abuse System', '稳定运行三个月后我们验证了风控术',
+               '行为检测：设备标识符与风控实现', 'DeepSeek 联网搜索架构解析',
+               'Prefix Caching 原理与实践', 'How Gateway Rate Limiting Works']
+
+_SESSIONS: dict[str, dict] = {}      # uuid -> metaso 格式会话
+_SESS_LOCK = _threading.Lock()
+
+
+def _gen_sources(query: str, n: int) -> list[dict]:
+    """服务端生成引用来源（秘塔 references 结构，refer_id 从 1 开始）。"""
+    out = []
+    for i in range(n):
+        d = _SRC_DOMAINS[i % len(_SRC_DOMAINS)]
+        y, mo, dd = 2026, (i % 9) + 1, (i * 3 % 27) + 1
+        out.append({
+            "display": {"refer_id": i + 1},
+            "title": _SRC_TITLES[i % len(_SRC_TITLES)] + (f"（{query} 相关）" if i else ""),
+            "link": f"https://{d}/page/{i}",
+            "matched_snippet": f"## 行为检测 设备标识符异常……用于验证 {query} 的相关资料。",
+            "date": f"{y}/{mo:02d}/{dd:02d}",
+            "publish_date": f"{y}-{mo:02d}-{dd:02d}",
+            "author": d,
+            "article_type": "web",
+        })
+    return out
+
+
+def _gen_thinking_stages(query: str, n: int) -> list[dict]:
+    """服务端生成思考流（秘塔 branched-messages 的 content.stages[].texts 结构）。"""
+    text = (f"搜索到{n}条结果。{query} 的核心是系统与环境相互作用后，"
+            "特性慢慢消失，变成日常看到的经典状态。")
+    return [{
+        "texts": [
+            {"type": "action", "text": f'搜索 "{query}"', "durationMillis": 1200,
+             "originReferNums": []},
+            {"type": "reasoning_content", "text": text, "durationMillis": 3800,
+             "originReferNums": list(range(1, n + 1))},
+        ],
+    }]
+
+
+def _now_ms() -> str:
+    import datetime as _dt
+    return _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _record_ask(sid: str, q: str, mode: str, answer: str) -> None:
+    """把一次问答追加进服务端会话（秘塔格式）。sid 为空则新建。"""
+    n = 5 + (len(q) % 11)
+    sources = _gen_sources(q, n)
+    with _SESS_LOCK:
+        sess = _SESSIONS.get(sid)
+        if sess is None:
+            sess = {
+                "id": sid,
+                "question": q,
+                "createTime": _now_ms(),
+                "mode": mode,
+                "messages": [],          # branched 用
+                "answer": "",            # 最近一次答案（session 端点用）
+                "references": sources,
+            }
+            _SESSIONS[sid] = sess
+        sess["messages"].append({
+            "role": "USER",
+            "content": {"text": q},
+            "createTime": _now_ms(),
+        })
+        sess["messages"].append({
+            "role": "ASSISTANT",
+            "content": {
+                "text": answer,
+                "stages": _gen_thinking_stages(q, n),
+            },
+            "createTime": _now_ms(),
+        })
+        sess["answer"] = answer
+        sess["references"] = sources
 
 
 class _Stats:
@@ -429,7 +522,66 @@ class _Handler(BaseHTTPRequestHandler):
     site: str
     delay: float
 
+    def _json(self, obj, status: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):  # noqa: N802 - http.server 命名约定
+        # ---- 归档 API（秘塔同格式，供 MetasoAdapter 页面内 fetch）----
+        if self.path.startswith("/api/search-history"):
+            import urllib.parse as _up
+            qs = _up.parse_qs(_up.urlparse(self.path).query)
+            page = int((qs.get("pageIndex") or ["0"])[0])
+            size = int((qs.get("pageSize") or ["20"])[0])
+            with _SESS_LOCK:
+                sessions = sorted(_SESSIONS.values(),
+                                  key=lambda x: x.get("createTime") or "",
+                                  reverse=True)
+            start = page * size
+            content = [
+                {"id": x["id"], "question": x["question"], "description": x["question"],
+                 "createTime": x["createTime"], "mode": x.get("mode") or ""}
+                for x in sessions[start:start + size]
+            ]
+            total = len(sessions)
+            self._json({"data": {
+                "content": content,
+                "pageable": {"totalPages": (total + size - 1) // size if total else 1,
+                             "totalElements": total},
+            }})
+            return
+
+        if self.path.startswith("/api/conversation/"):
+            # /api/conversation/{sid}/branched-messages
+            parts = self.path.split("/")
+            sid = parts[3] if len(parts) > 3 else ""
+            with _SESS_LOCK:
+                sess = _SESSIONS.get(sid)
+            msgs = (sess or {}).get("messages") or []
+            self._json({"data": {"activePathMessages": msgs}})
+            return
+
+        if "/api/session/" in self.path:
+            # /api/session/{sid}?pageIndex=0&pageSize=100
+            seg = self.path.split("/api/session/", 1)[1].split("?", 1)[0].split("/", 1)[0]
+            with _SESS_LOCK:
+                sess = _SESSIONS.get(seg)
+            if sess is None:
+                self._json({"data": {"results": []}})
+                return
+            self._json({"data": {"results": [{
+                "answer": sess.get("answer") or "",
+                "references": sess.get("references") or [],
+                "createTime": sess.get("createTime"),
+                "mode": sess.get("mode") or "",
+                "model": "mock",
+            }], "question": sess.get("question")}})
+            return
+
         if self.path.startswith("/stats"):
             body = json.dumps({
                 "site": self.site,
@@ -476,9 +628,11 @@ class _Handler(BaseHTTPRequestHandler):
                 time.sleep(delay)
         finally:
             self.stats.end(start)
-        body = json.dumps({
-            "answer": f"mock回答：{q} [模式：{mode}] [站点：{self.site}]",
-        }, ensure_ascii=False).encode("utf-8")
+        answer = f"mock回答：{q} [模式：{mode}] [站点：{self.site}]"
+        sid = str(payload.get("sid") or "")
+        if sid:
+            _record_ask(sid, q, mode, answer)
+        body = json.dumps({"answer": answer}, ensure_ascii=False).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

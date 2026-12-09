@@ -916,9 +916,21 @@ def api_gate_status() -> dict:
 
 @app.get("/api/archive/platforms")
 def api_archive_platforms() -> dict:
-    """已适配归档的平台 + 可用节奏档位。"""
-    return {"platforms": tutor_archive.supported_platforms(),
-            "tiers": list(tutor_archive.TIERS)}
+    """已适配归档的平台 + 可用节奏档位。
+
+    mock 平台（key 以 mock 开头）懒注册——遍历配置里的平台，mock 开头的
+    触发 get_adapter 注册，这样归档面板能选到它们（不碰真上游）。
+    """
+    plats = list(tutor_archive.supported_platforms())
+    for key in load_providers():
+        if key.startswith("mock"):
+            try:
+                tutor_archive.get_adapter(key)  # 触发懒注册
+                if key not in plats:
+                    plats.append(key)
+            except Exception:
+                pass
+    return {"platforms": plats, "tiers": list(tutor_archive.TIERS)}
 
 
 @app.post("/api/archive/start")

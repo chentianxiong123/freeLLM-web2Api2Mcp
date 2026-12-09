@@ -151,9 +151,17 @@ class BaseAdapter:
     #: 该平台是否有可用的归档端点；False 时归档明确报错，不静默跳过
     supported = False
 
-    def __init__(self, pacer=None) -> None:
+    def __init__(self, pacer=None, platform: str | None = None, chat_url: str | None = None) -> None:
         #: 节奏控制器（每个请求前都限速）；由归档任务注入
         self.pacer = pacer
+        #: 平台标识（记录进 JSONL 的 platform 字段）。默认用类属性；
+        #: 同一适配器逻辑可服务多个同构平台（如 mock-a/mock-b 复用秘塔适配器）时
+        #: 在注册时传 platform 覆盖。
+        if platform is not None:
+            self.platform = platform
+        #: 会话详情页 URL 模板（mock 域名不同，可覆盖）
+        if chat_url is not None:
+            self.chat_url = chat_url
 
     async def _pace(self, kind: str = "req") -> None:
         if self.pacer is not None:
@@ -317,9 +325,28 @@ _ADAPTERS: dict[str, BaseAdapter] = {
 }
 
 
+def register_mock_adapters(platforms: dict[str, str]) -> None:
+    """注册 mock 平台的归档适配器（复用秘塔适配器逻辑，换 platform 名 + chat_url）。
+
+    mock 站点实现秘塔同格式的归档 API，所以 MetasoAdapter 直接能用。
+    platforms: {key: site_url}，如 {"mock-a": "http://127.0.0.1:8899/"}。
+    仅在 mock/e2e 场景调用（真实 platforms.json 不含 mock 平台）。
+    """
+    for key, url in platforms.items():
+        _ADAPTERS[key] = MetasoAdapter(platform=key, chat_url=url.rstrip("/") + "/chat/{id}")
+
+
 def get_adapter(platform: str) -> BaseAdapter:
-    """取适配器；未探测的平台明确报错（不静默跳过）。"""
+    """取适配器；未探测的平台明确报错（不静默跳过）。
+
+    mock 平台（key 以 "mock" 开头）懒注册：复用秘塔适配器逻辑（mock 站实现了
+    秘塔同格式的归档 API），platform 名换成 mock key。这样 mock/e2e 环境
+    不碰真上游即可跑完整归档流程（含页面内 fetch 新架构）。
+    """
     a = _ADAPTERS.get(platform)
+    if a is None and platform.startswith("mock"):
+        a = MetasoAdapter(platform=platform)
+        _ADAPTERS[platform] = a
     if a is None:
         raise KeyError(f"平台 {platform!r} 尚无归档适配器（已适配：{', '.join(_ADAPTERS)}）")
     return a
