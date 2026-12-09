@@ -61,7 +61,7 @@ def test_record_usage_counts_thinking(tmp_path, monkeypatch):
 
     rec = {"platform": "metaso", "messages": [
         {"role": "assistant", "content": "答案",
-         "thinking": [{"texts": [{"text": "思考内容"}]}]},
+         "thinking": [{"type": "text", "text": "思考内容"}]},
     ]}
     record_usage("metaso", rec)
     u = json.loads(A.USAGE_FILE.read_text(encoding="utf-8"))

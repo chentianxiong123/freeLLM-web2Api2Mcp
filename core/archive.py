@@ -440,8 +440,7 @@ def record_usage(platform: str, record: dict) -> None:
             else:
                 tokens_out += estimate_tokens(content)
                 for st in m.get("thinking") or []:
-                    for t in st.get("texts") or []:
-                        tokens_out += estimate_tokens(t.get("text") or "")
+                    tokens_out += estimate_tokens(st.get("text") or "")
         if not msgs:
             return
         with _USAGE_LOCK:
@@ -463,18 +462,23 @@ def record_usage(platform: str, record: dict) -> None:
 
 
 def append_record(platform: str, record: dict) -> Path:
-    """追加写一条归档记录（按天分文件）。
+    """写一条归档记录：**每个会话一个文件**。
+
+    目录 = 平台名（data/archive/<platform>/），文件名带日期 + 会话 id：
+        data/archive/metaso/2026-12-09_2130687655048957953.json
+    日期前缀让 ls 天然按时间排；session_id 保证唯一。
 
     写失败**不抛给调用方**（归档不该毁掉已经抓到的数据），但：
     记 errors.jsonl + 打印日志 + 计入失败计数。
     """
     day = time.strftime("%Y-%m-%d")
-    f = platform_dir(platform) / f"{day}.jsonl"
-    line = json.dumps(record, ensure_ascii=False) + "\n"
+    sid = record.get("session_id") or "unknown"
+    f = platform_dir(platform) / f"{day}_{sid}.json"
     try:
         with _WRITE_LOCK:
-            with open(f, "a", encoding="utf-8") as fh:
-                fh.write(line)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(record, ensure_ascii=False, indent=2),
+                         encoding="utf-8")
     except OSError as e:
         _log_error(platform, f"写入归档失败 {f}: {e}")
         raise
@@ -503,21 +507,20 @@ def read_records(platform: str | None = None, limit: int = 200,
     out: list[dict] = []
     dirs = [platform_dir(platform)] if platform else \
            [d for d in ARCHIVE_DIR.iterdir() if d.is_dir()] if ARCHIVE_DIR.exists() else []
+    files = []
     for d in dirs:
-        for f in sorted(d.glob("*.jsonl"), reverse=True):
-            for line in f.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if query and query not in json.dumps(rec, ensure_ascii=False):
-                    continue
-                out.append(rec)
-                if len(out) >= limit:
-                    return out
+        files.extend(d.glob("*.json"))
+    # 文件名带日期前缀（2026-12-09_<sid>.json），倒序 = 最新在前
+    for f in sorted(files, reverse=True):
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if query and query not in json.dumps(rec, ensure_ascii=False):
+            continue
+        out.append(rec)
+        if len(out) >= limit:
+            break
     return out
 
 
