@@ -14,7 +14,7 @@ from playwright.async_api import Locator, Page
 
 from core.platform import IS_MACOS
 
-from core.config import Provider
+from core.config import Provider, selector_candidates
 from core import sysapi
 from core.driver import (
     CAPTCHA_SELECTORS,
@@ -151,8 +151,8 @@ class AsyncWebDriver:
     # -- 输入框 --------------------------------------------------------
 
     async def pick_input(self) -> Locator | None:
-        sels = [s for s in (self.p.input_selector, '[contenteditable="true"]',
-                            '[role="textbox"]', "textarea") if s]
+        sels = selector_candidates(self.p.input_selector) + [
+            '[contenteditable="true"]', '[role="textbox"]', "textarea"]
         seen: set[str] = set()
         for sel in sels:
             if sel in seen:
@@ -183,6 +183,27 @@ class AsyncWebDriver:
             if box > area:
                 best, area = i, box
         return loc.nth(best)
+
+    async def _first_present(self, selectors: list[str]):
+        """逐个试候选 selector，返回第一个可见命中的 Locator（都不中返回 None）。
+
+        抗平台改版：配置可给多个候选（数组/分号分隔），一个变体挂了退下一个。
+        """
+        for sel in selectors:
+            loc = self.page.locator(sel)
+            try:
+                count = await loc.count()
+            except Exception:  # noqa: BLE001 - 非法 selector 跳过
+                continue
+            if count == 0:
+                continue
+            c = loc.first
+            try:
+                if await c.is_visible():
+                    return c
+            except Exception:  # noqa: BLE001
+                continue
+        return None
 
     # -- 会话操作 ------------------------------------------------------
 
@@ -300,12 +321,13 @@ class AsyncWebDriver:
 
     async def goto_session(self, url: str) -> None:
         await self.page.goto(url, wait_until="domcontentloaded")
-        if self.p.ready_selector:
+        ready = selector_candidates(self.p.ready_selector)
+        if ready:
             try:
-                await self.page.locator(self.p.ready_selector).first.wait_for(
-                    state="visible", timeout=20000
-                )
-            except Exception:  # noqa: BLE001
+                await self.page.wait_for_selector(
+                    " | ".join(f"{s} >> visible=true" for s in ready),
+                    state="visible", timeout=20000)
+            except Exception:  # noqa: BLE001 - 都没出现不阻塞（后续自己报错）
                 pass
         await self.page.wait_for_timeout(3000)
 
@@ -560,15 +582,13 @@ class AsyncWebDriver:
         只看可见性：常驻隐藏元素不算。两个都没配 → 无法判断，抛 SelectorError。
         明确检查，不吞异常（吞了就会把「掉登录」藏成后面的超时）。
         """
-        if self.p.logged_in_selector:
-            loc = self.page.locator(self.p.logged_in_selector).first
-            if await loc.count() == 0:
-                return False
-            return await loc.is_visible()
-        if self.p.logged_out_selector:
-            loc = self.page.locator(self.p.logged_out_selector).first
-            if await loc.count() == 0:
-                return True
-            return not await loc.is_visible()
+        in_sels = selector_candidates(self.p.logged_in_selector)
+        if in_sels:
+            loc = await self._first_present(in_sels)
+            return loc is not None
+        out_sels = selector_candidates(self.p.logged_out_selector)
+        if out_sels:
+            loc = await self._first_present(out_sels)
+            return loc is None
         raise SelectorError(
             f"平台 {self.p.key} 没配任何登录态选择器，无法判断是否掉登录")

@@ -107,6 +107,29 @@ def _write_platforms(raw: dict) -> None:
     PLATFORM_DATA.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def selector_candidates(value) -> list[str]:
+    """把 selector 配置归一化为候选列表（Web MCP Coder 风格抗改版）。
+
+    平台改版常只改 DOM 结构的一个变体，单 selector 一改就崩。支持配置写成
+    数组（或分号分隔串），驱动逐个试、第一个命中的用——一个变体挂了自动退下一个。
+    接受："sel" / ["a", "b"] / "a; b" → ["a", "b"]。空返回 []。
+    """
+    if not value:
+        return []
+    if isinstance(value, (list, tuple)):
+        parts = list(value)
+    else:
+        parts = str(value).split(";")
+    seen: set[str] = set()
+    out: list[str] = []
+    for s in parts:
+        s = str(s).strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
 def platform_models(key: str) -> dict:
     """某平台支持的模式（模型）配置：{list, default, meta, selector}。"""
     p = get_provider(key)

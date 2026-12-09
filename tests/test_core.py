@@ -86,6 +86,18 @@ def test_conversation_url():
     assert u.endswith("/abc-123")
 
 
+def test_selector_candidates():
+    """selector 候选归一化：单串/数组/分号串/空/去重。"""
+    from core.config import selector_candidates
+
+    assert selector_candidates("[contenteditable=\"true\"]") == ["[contenteditable=\"true\"]"]
+    assert selector_candidates(["a", "b"]) == ["a", "b"]
+    assert selector_candidates("a; b ; c") == ["a", "b", "c"]
+    assert selector_candidates("") == []
+    assert selector_candidates(None) == []
+    assert selector_candidates(["x", "x", "y"]) == ["x", "y"]  # 去重保序
+
+
 @pytest.mark.parametrize(
     "key,url,expect",
     [
