@@ -18,6 +18,7 @@ from mcp.server.mcpserver import Context, MCPServer
 
 from core.async_ask import ask_llm_async
 from core.config import get_timeout, load_providers
+from core.errors import error_json, mcp_error_contract
 
 # 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
 _SERVER_DESCRIPTION = (
@@ -64,12 +65,12 @@ aiweb2mcp：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/�
 
 # 缺 token 时的返回文案：token 改成可选参数（不触发 schema 校验），
 # 由这里返回**明确引导**，让模型知道要先握手而不是瞎编一个。
-NEED_TOKEN = (
-    "错误：缺少 token。\n\n"
+NEED_TOKEN_MSG = (
     "token **只能从 aiweb2mcp_handshake() 获取，不要自己编造**"
     "（编造的 token 每次都是新会话，不会续接）。\n"
     "请先调用 `aiweb2mcp_handshake()` 选定上游并拿到 token，再带上 token 重新调用本工具。"
 )
+NEED_TOKEN = error_json("NOT_BOUND", NEED_TOKEN_MSG)
 
 mcp = MCPServer(
     "aiweb2mcp",
@@ -80,6 +81,7 @@ mcp = MCPServer(
 
 
 @mcp.tool()
+@mcp_error_contract
 async def aiweb2mcp_handshake(
     ctx: Context,
     platform: str = "",
@@ -156,6 +158,7 @@ def _client_name(ctx: Context | None) -> str:
 
 
 @mcp.tool()
+@mcp_error_contract
 async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
     """向选定好的上游 AI 提问（复用同一个 token 以延续上下文）。
 
@@ -175,14 +178,15 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
 
     platform, model = pool.binding(token)
     if not platform:
-        return (
-            "错误：这个 token 没有绑定上游。\n\n"
-            "请调用 `aiweb2mcp_handshake(platform=\"<key>\", model=\"\")` 重新握手拿新 token。"
-        )
+        return error_json(
+            "NOT_BOUND",
+            "这个 token 没有绑定上游。请调用 "
+            "`aiweb2mcp_handshake(platform=\"<key>\", model=\"\")` 重新握手拿新 token。")
     # 绑定的上游冷却中：明确提示，不硬闯（等它恢复）
     if scheduler.cooldown.is_cooling(platform):
         remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
-        return (f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
+        return error_json("PLATFORM_COOLDOWN",
+                          f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
 
     r = await ask_llm_async(platform, prompt, consumer=token, model=model,
                             timeout=get_timeout())
@@ -190,6 +194,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
 
 
 @mcp.tool()
+@mcp_error_contract
 async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
     """同 webchat，但**结构化返回**：答案 + 会话标识。
 
@@ -208,10 +213,10 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
 
     platform, model = pool.binding(token)
     if not platform:
-        return json.dumps({"error": "token 没有绑定，请重新握手"}, ensure_ascii=False)
+        return error_json("NOT_BOUND", "token 没有绑定，请重新握手")
     if scheduler.cooldown.is_cooling(platform):
         remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
-        return json.dumps({"error": f"上游冷却中，剩约{int(remain)}秒"}, ensure_ascii=False)
+        return error_json("PLATFORM_COOLDOWN", f"上游冷却中，剩约{int(remain)}秒")
 
     r = await ask_llm_async(platform, prompt, consumer=token, model=model,
                             timeout=get_timeout())
@@ -224,6 +229,7 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
 
 
 @mcp.tool()
+@mcp_error_contract
 async def list_web_llms(ctx: Context) -> str:
     """列出**已启用**的上游（平台 + 极简说明 + 支持的模式）。
 
