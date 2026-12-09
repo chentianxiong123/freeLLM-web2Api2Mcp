@@ -580,6 +580,12 @@ async def _run_job(job: ArchiveJob) -> None:
     try:
         await _run_job_locked(job, hub)
     finally:
+        # 任务结束就关归档辅助页（无论成功失败）：辅助页挂着=和后续提问页共存，
+        # 且浏览器 tab 堆积。MCP 问答浏览器常驻不关，但归档辅助页用完必须清。
+        try:
+            await hub.close_aux_page(f"archive:{job.platform}")
+        except Exception:  # noqa: BLE001
+            pass
         gate.release_archive()
 
 

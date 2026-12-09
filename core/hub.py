@@ -271,6 +271,19 @@ class BrowserHub:
             pass
         return page
 
+    async def close_aux_page(self, slot: str) -> None:
+        """任务结束就关辅助页（归档/检测用完即关，绝不残留 tab）。
+
+        任务结束必须清理：辅助页挂着=和后续提问页共存，且浏览器 tab 堆积。
+        无论成功失败，finally 里关。
+        """
+        page = self._aux_pages.pop(slot, None)
+        if page is not None and not page.is_closed():
+            try:
+                await page.close()
+            except Exception:  # noqa: BLE001 - 页面可能已崩，忽略
+                pass
+
     async def _hide_window_locked(self, page: Page) -> None:
         """把窗口移出屏幕（一次性，指纹不变）。失败不阻断。"""
         try:
@@ -297,13 +310,8 @@ class BrowserHub:
             drv = AsyncWebDriver(page, provider)
             logged = await drv.check_logged_in()
         finally:
-            # 检测完关掉辅助页（登录态在唯一 profile 里，Chrome 直接读写，关页不丢）
-            self._aux_pages.pop(f"login:{key}", None)
-            try:
-                if not page.is_closed():
-                    await page.close()
-            except Exception:  # noqa: BLE001
-                pass
+            # 检测完就关辅助页（登录态在唯一 profile 里，Chrome 直接读写，关页不丢）
+            await self.close_aux_page(f"login:{key}")
         return {"key": key, "logged_in": logged, "name": provider.name}
 
     async def open_session(self, url: str) -> dict:
