@@ -286,6 +286,7 @@ class MetasoAdapter(BaseAdapter):
                 continue
             # ASSISTANT：thinking 流 + 最终答案
             thinking: list[dict] = []
+            final_text = ""  # 本条回答的正文 = 自己 stages 里最后一个 type:text
             for stage in (content.get("stages") or []):
                 for t in (stage.get("texts") or []):
                     txt = t.get("text") or ""
@@ -297,9 +298,14 @@ class MetasoAdapter(BaseAdapter):
                         "duration_ms": t.get("durationMillis"),
                         "origin_refs": t.get("originReferNums") or [],
                     })
+                    if t.get("type") == "text":
+                        final_text = txt  # 保留最后一个 text 段作为正文
+            # content 优先用本条 stages 的回答正文；顶层 answer 仅作 fallback
+            # （顶层 answer 是 session API 的 result.answer，只有带来源的搜索
+            #   回答才有值；普通对话为空。逐条取自己的 text 才对得上多轮。）
             msgs.append({
                 "role": "assistant",
-                "content": answer,
+                "content": final_text or answer,
                 "thinking": thinking,
                 "sources": [self._source(r) for r in references],
                 "ts": m.get("createTime"),
