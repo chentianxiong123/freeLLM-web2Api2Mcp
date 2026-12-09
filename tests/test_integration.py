@@ -61,20 +61,6 @@ def test_cdp_mode():
         set_headless(False)
 
 
-def test_rate_limit():
-    """频率控制：串行+随机间隔（1~1.5s）。"""
-    import time
-
-    from core.ask import _rate_limit
-    from core.config import set_interval
-
-    set_interval(1.0, 1.5)
-    _rate_limit()
-    t0 = time.monotonic()
-    _rate_limit()
-    dt = time.monotonic() - t0
-    assert 0.8 <= dt <= 2.0, f"间隔异常: {dt}"
-
 
 def test_check_all():
     """全自动健康检查：遍历所有平台检测登录态（需浏览器）。走 hub。"""

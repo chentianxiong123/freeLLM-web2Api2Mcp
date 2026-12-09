@@ -1,6 +1,6 @@
 """async 主流程：BrowserHub + AsyncWebDriver + 平台锁（同域名排队）。
 
-与 ask.py 的 ask_llm 同逻辑，但：
+（同步 ask_llm 已删除；本模块是唯一的提问路径。）
 - 用常驻浏览器 Hub（单浏览器多 page）
 - 平台锁（per-platform，同域名严禁并发，跨域名真并发）
 - 全程 async（Playwright async，支持跨平台并发）

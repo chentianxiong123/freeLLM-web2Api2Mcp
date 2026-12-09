@@ -101,13 +101,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'tasks.rows': { zh: "条", en: "rows" },
   'tasks.prevPage': { zh: "上一页", en: "Prev" },
   'tasks.nextPage': { zh: "下一页", en: "Next" },
-  'test.title': { zh: "测试提问（手动打一个平台，验证连通）", en: "Test ask (hit a platform manually to verify connectivity)" },
-  'test.pickPlatform': { zh: "选平台", en: "Pick platform" },
-  'test.placeholder': { zh: "问题（会真实发给该平台）", en: "Question (will actually be sent to that platform)" },
-  'test.asking': { zh: "提问中…", en: "Asking…" },
-  'test.ask': { zh: "提问", en: "Ask" },
-  'test.failed': { zh: "失败", en: "Failed" },
-  'test.timeout': { zh: "超时（4 分钟未完成）", en: "Timeout (not done in 4 min)" },
 
   // OverviewTab
   'overview.platforms': { zh: '平台总数', en: 'Platforms' },

@@ -1,43 +1,8 @@
-"""轮询任务单元测试：TaskStore 生命周期 / TTL / submit 返回 task_id。"""
-import time
+"""任务记账单元测试：record_call 记账口径（cached/history/body-only）。
 
-from core.tasks import TaskStore, get_task, submit
-
-
-def test_task_store_lifecycle():
-    ts = TaskStore()
-    tid = ts.create()
-    assert ts.get(tid)["status"] == "pending"
-    ts.update(tid, status="done", result={"answer": "hi"})
-    t = ts.get(tid)
-    assert t["status"] == "done"
-    assert t["result"]["answer"] == "hi"
-
-
-def test_task_store_error():
-    ts = TaskStore()
-    tid = ts.create()
-    ts.update(tid, status="error", error="boom")
-    t = ts.get(tid)
-    assert t["status"] == "error"
-    assert t["error"] == "boom"
-
-
-def test_task_store_ttl():
-    ts = TaskStore(ttl=0.1)
-    tid = ts.create()
-    time.sleep(0.15)
-    assert ts.get(tid) is None  # 过期回收
-
-
-def test_submit_returns_task_id():
-    tid = submit("deepseek", "hello")
-    assert isinstance(tid, str) and len(tid) == 16
-    t = get_task(tid)
-    assert t is not None
-    assert t["status"] in ("pending", "running", "error")  # 后台串行执行
-
-
+注：同步提问链（TaskStore/submit/get_task + sync ask_llm）从未跑通，已删除，
+相关测试一并移除；此处只保留异步路径也在用的 record_call 记账测试。
+"""
 def test_record_call_cached_grows_with_history(tmp_path, monkeypatch):
     """前缀缓存口径：每轮 cached = 上轮结束时的累积（新输入 + 输出）。
 

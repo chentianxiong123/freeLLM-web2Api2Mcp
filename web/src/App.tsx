@@ -7,7 +7,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Input } from '@/components/ui/input'
 import OverviewTab from '@/components/OverviewTab'
 import ArchivePanel from '@/components/ArchivePanel'
 import SessionsPanel from '@/components/SessionsPanel'
@@ -164,7 +163,7 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="tasks">
-            <TasksPanel tasks={tasks} usage={usage} plats={plats} />
+            <TasksPanel tasks={tasks} usage={usage} />
           </TabsContent>
 
           <TabsContent value="archive">
@@ -180,10 +179,9 @@ export default function App() {
   )
 }
 
-function TasksPanel({ tasks, usage, plats }: {
+function TasksPanel({ tasks, usage }: {
   tasks: TaskLog[]
   usage: UsageStats | null
-  plats: Platform[]
 }) {
   useLang()
   const n = (v: number | undefined) => (v ?? 0).toLocaleString()
@@ -207,7 +205,6 @@ function TasksPanel({ tasks, usage, plats }: {
   const statuses = [...new Set(tasks.map((t) => t.status))]
   return (
     <div className="space-y-4">
-      <TestAsk plats={plats} />
       {/* 顶部统计卡片：真实产出 / 真实输入 / 前缀缓存命中 */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card>
@@ -355,86 +352,3 @@ function TasksPanel({ tasks, usage, plats }: {
   )
 }
 
-function TestAsk({ plats }: { plats: Platform[] }) {
-  useLang()
-  const [platform, setPlatform] = useState('')
-  const [prompt, setPrompt] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [out, setOut] = useState<{ answer: string; platform: string; cid: string } | null>(null)
-  const [err, setErr] = useState('')
-
-  const run = async () => {
-    if (!platform || !prompt.trim() || busy) return
-    setBusy(true)
-    setErr('')
-    setOut(null)
-    let done = false
-    try {
-      const { task_id } = await api.askSubmit(platform, prompt.trim(), '', 'console')
-      for (let i = 0; i < 120 && !done; i++) {
-        await new Promise((r) => setTimeout(r, 2000))
-        const tk = await api.task(task_id)
-        if (tk.status === 'done') {
-          setOut({
-            answer: tk.result?.answer ?? '',
-            platform: tk.result?.platform ?? platform,
-            cid: tk.result?.conversation_id ?? '',
-          })
-          done = true
-        } else if (tk.status === 'error') {
-          setErr(tk.error ?? t('test.failed'))
-          done = true
-        }
-      }
-      if (!done) setErr(t('test.timeout'))
-    } catch (e) {
-      setErr((e as Error).message)
-    }
-    setBusy(false)
-  }
-
-  return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0">
-        <CardTitle className="flex items-center gap-2">
-          <Bot className="h-4 w-4" /> {t('test.title')}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-            value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
-          >
-            <option value="">{t('test.pickPlatform')}</option>
-            {plats.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <Input
-            className="min-w-[240px] flex-1"
-            placeholder={t('test.placeholder')}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') run() }}
-          />
-          <Button onClick={run} disabled={busy} className="gap-1.5">
-            <Bot className="h-4 w-4" /> {busy ? t('test.asking') : t('test.ask')}
-          </Button>
-        </div>
-        {err && <div className="text-sm text-destructive">{err}</div>}
-        {out && (
-          <div className="rounded-md border bg-muted/30 p-3 text-sm">
-            <div className="mb-1 text-xs text-muted-foreground">
-              {out.platform} · cid: {out.cid || '—'}
-            </div>
-            <div className="whitespace-pre-wrap">{out.answer}</div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  )
-}

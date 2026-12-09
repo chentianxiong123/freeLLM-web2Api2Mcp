@@ -165,23 +165,11 @@ if _web_assets.exists():
 # ---------------------------------------------------------------------------
 
 
-class AskReq(BaseModel):
-    platform: str
-    prompt: str
-    conversation_id: str = ""
-    consumer: str = ""
-
 
 class EnabledReq(BaseModel):
     platform: str
     enabled: bool
 
-
-class SubmitReq(BaseModel):
-    platform: str
-    prompt: str
-    conversation_id: str = ""
-    consumer: str = ""
 
 
 class BrowserReq(BaseModel):
@@ -396,33 +384,8 @@ async function check(key, btn) {
   refresh();
 }
 async function ask(key, btn) {
-  const card = btn.closest('.card');
-  const prompt = card.querySelector('textarea').value.trim();
-  const cid = card.querySelector('input').value.trim();
-  const ans = card.querySelector('.ans');
-  const log = card.querySelector('.log');
-  if (!prompt) { alert('先填测试提示词'); return; }
-  btn.disabled = true; btn.textContent = '提问中…'; ans.textContent = '⏳ 提交…'; ans.classList.remove('show');
-  try {
-    // 并发靠轮询：提交返回 task_id，客户端轮询结果（服务端严格串行）
-    const r = await j('/api/ask/submit', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({platform:key, prompt, conversation_id:cid})});
-    const tid = r.task_id;
-    for (let i=0; i<120; i++) {
-      await new Promise(res=>setTimeout(res,2000));
-      const t = await j('/api/task/'+tid);
-      if (t.status==='done') {
-        ans.textContent = t.result?.answer || '(空)'; ans.classList.add('show');
-        log.textContent = '平台: ' + (t.result?.platform||'-') + ' · cid: ' + (t.result?.conversation_id||'-') + ' · 完成';
-        break;
-      }
-      if (t.status==='error') { ans.textContent = '❌ ' + t.error; ans.classList.add('show'); log.textContent='失败'; break; }
-      ans.textContent = '⏳ ' + t.status + '…';
-    }
-  } catch(e) {
-    ans.textContent = '❌ ' + e.message; ans.classList.add('show');
-  }
-  btn.disabled = false; btn.textContent = '▶ 提问';
+  // 提问功能已随同步 /api/ask 链删除（同步 WebDriver 从未跑通）；主流程走异步 MCP。
+  alert('提问请用 MCP 工具（webchat）；此回退页不再提供测试提问。');
 }
 refresh();
 </script>
@@ -735,26 +698,6 @@ async def api_login_check(key: str) -> dict:
     s["login"][key] = r["logged_in"]
     ask._save(s)
     return r
-
-
-@app.post("/api/ask")
-def api_ask(req: AskReq) -> dict:
-    return ask.ask_llm(req.platform, req.prompt, req.conversation_id)
-
-
-@app.post("/api/ask/submit")
-def api_ask_submit(req: SubmitReq) -> dict:
-    """提交提问任务：立即返回 task_id，后台串行执行，客户端轮询。"""
-    return {"task_id": tasks.submit(req.platform, req.prompt, req.consumer)}
-
-
-@app.get("/api/task/{tid}")
-def api_task(tid: str) -> dict:
-    """轮询任务状态：{status: pending/running/done/error, result, error}。"""
-    t = tasks.get_task(tid)
-    if t is None:
-        raise HTTPException(status_code=404, detail="任务不存在或已过期")
-    return t
 
 
 @app.post("/api/check_all")

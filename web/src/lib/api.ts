@@ -265,8 +265,6 @@ export const api = {
     j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),
   checkLogin: (key: string) => j<{ key: string; logged_in: boolean }>(`/api/login/check?key=${key}`, { method: 'POST' }),
   startLogin: (key: string) => j<{ ok: boolean }>(`/api/login/start?key=${key}`, { method: 'POST' }),
-  askSubmit: (platform: string, prompt: string, conversation_id = '', consumer = '') =>
-    j<{ task_id: string }>('/api/ask/submit', json({ platform, prompt, conversation_id, consumer })),
   task: (tid: string) => j<TaskStatus>(`/api/task/${tid}`),
   exportState: () => j<{ ok: boolean; path: string }>('/api/state/export', { method: 'POST' }),
   importState: () => j<{ ok: boolean; count: number }>('/api/state/import', { method: 'POST' }),
