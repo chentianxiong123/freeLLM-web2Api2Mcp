@@ -117,10 +117,10 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                     sessions.pool.bind(consumer, platform, model,
                                        result_cid, result_url, count=False)
                 sysapi.notify(platform, True)
-                # 一条用量日志 + 总账（cached = 历史部分，前缀缓存是上游做的）
-                tasks.record_call(platform, consumer, prompt, answer, ok=True,
-                                  model=model,
-                                  duration_ms=int((time.time() - t0) * 1000))
+                # 任务日志（轻量运维事实，不记 token；用量统计在归档时做）
+                tasks.log_task(platform, "done",
+                               duration_ms=int((time.time() - t0) * 1000),
+                               consumer=consumer, model=model)
                 return {"answer": answer, "conversation_id": result_cid,
                         "platform": platform, "model": model}
             except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
@@ -129,12 +129,12 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 # 环境修复（非兜底）：本次照常报错，但把 page 标记不健康，
                 # 下次请求前重建——不让下一次复用可能僵死的 page。
                 hub.mark_unhealthy(platform)
-                # 失败也算输入：上游确实被问了，输出为 0
-                tasks.record_call(platform, consumer, prompt, "", ok=False,
-                                  model=model,
-                                  duration_ms=int((time.time() - t0) * 1000),
-                                  error=f"{type(exc).__name__}: {exc}",
-                                  url=getattr(page, 'url', '') if page is not None else '')
+                # 失败也记一条任务日志（不记 token）
+                tasks.log_task(platform, "error",
+                               duration_ms=int((time.time() - t0) * 1000),
+                               consumer=consumer, model=model,
+                               error=f"{type(exc).__name__}: {exc}",
+                               url=getattr(page, 'url', '') if page is not None else '')
                 raise
     finally:
         gate.release_chat()

@@ -92,10 +92,6 @@ export interface Session {
   last_used: number
   /** 对话轮数 */
   rounds?: number
-  /** 该会话累计 token 账（长期持久化） */
-  tokens_in?: number
-  tokens_out?: number
-  cached_tokens?: number
   /** 成功调用次数 */
   calls?: number
   /** 首次绑定时间（判断会话年龄，过老可能已失效） */
@@ -183,18 +179,12 @@ export interface SchedulerStatus {
   sessions: number
 }
 
-/** 一次调用 = 一条用量日志（字段对齐 chat-clone 的 usage_log） */
+/** 一次调用 = 一条任务日志（运维事实，无 token；用量统计在归档时做） */
 export interface TaskLog {
   task_id: string
   platform: string
   status: string
   ts: number
-  /** 总输入（含缓存部分） */
-  tokens_in?: number
-  /** 输出 */
-  tokens_out?: number
-  /** 前缀缓存命中（历史部分，上游复用） */
-  cached_tokens?: number
   duration_ms?: number
   /** 下游身份（token/名字） */
   consumer?: string
@@ -204,25 +194,6 @@ export interface TaskLog {
   error?: string
   /** 失败时的页面 URL */
   url?: string
-}
-
-/** 累计 token 统计（口径同 chat-clone usage_log 聚合） */
-export interface UsageStats {
-  message_count: number
-  /** 总输入（含缓存） */
-  tokens_in: number
-  /** 输出 */
-  tokens_out: number
-  /** 前缀缓存命中 */
-  cached_tokens: number
-  /** cached_tokens / tokens_in */
-  cache_hit_rate: number
-  by_platform: Record<string, {
-    message_count: number
-    tokens_in: number
-    tokens_out: number
-    cached_tokens: number
-  }>
 }
 
 /** 平台级 cookie 明细（细颗粒度登录态面板） */
@@ -291,7 +262,6 @@ export const api = {
   archiveExport: (platform: string, format: string) =>
     j<string>('/api/archive/export?platform=' + encodeURIComponent(platform) + '&format=' + format),
   tasks: () => j<TaskLog[]>('/api/tasks'),
-  usage: () => j<UsageStats>('/api/usage'),
   // 细颗粒度：per-platform 登录态
   statePlatforms: () => j<{ ok: boolean; platforms: PlatformCookieInfo[] }>('/api/state/platforms'),
   exportPlatform: (key: string) =>

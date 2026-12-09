@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { t, useLang } from '@/lib/i18n'
-import { Activity, Archive, ArrowDownRight, ArrowUpRight, Bot, Database, MessagesSquare, ScrollText, Settings } from 'lucide-react'
-import { api, type BrowserStatus, type GateStatus, type Platform, type Session, type SchedulerStatus, type TaskLog, type UsageStats } from '@/lib/api'
+import { Activity, Archive, Bot, MessagesSquare, ScrollText, Settings } from 'lucide-react'
+import { api, type BrowserStatus, type GateStatus, type Platform, type Session, type SchedulerStatus, type TaskLog } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,6 @@ export default function App() {
   const [gate, setGate] = useState<GateStatus | null>(null)
   const [browser, setBrowser] = useState<BrowserStatus | null>(null)
   const [tasks, setTasks] = useState<TaskLog[]>([])
-  const [usage, setUsage] = useState<UsageStats | null>(null)
   const [tab, setTab] = useState<Tab>(tabFromUrl)
 
   // tab → URL（pushState，无刷新）：四个页面都用显式路径 /{tab}
@@ -56,14 +55,13 @@ export default function App() {
   const refresh = useCallback(async () => {
     // allSettled：任一接口失败只保留失败项，其余正常渲染。
     // 旧写法 Promise.all 一挂全挂——scheduler/status 曾 500，导致整页「平台总数」显示 0。
-    const [p, s, sc, g, br, t, u] = await Promise.allSettled([
+    const [p, s, sc, g, br, t] = await Promise.allSettled([
       api.platforms(),
       api.sessions(),
       api.schedulerStatus(),
       api.gateStatus(),
       api.browserStatus(),
       api.tasks(),
-      api.usage(),
     ])
     if (p.status === 'fulfilled') setPlats(p.value)
     else console.error('加载平台列表失败', p.reason)
@@ -77,8 +75,6 @@ export default function App() {
     else console.error('加载浏览器状态失败', br.reason)
     if (t.status === 'fulfilled') setTasks(t.value)
     else console.error('加载任务日志失败', t.reason)
-    if (u.status === 'fulfilled') setUsage(u.value)
-    else console.error('加载用量失败', u.reason)
   }, [])
 
   useEffect(() => {
@@ -163,7 +159,7 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="tasks">
-            <TasksPanel tasks={tasks} usage={usage} />
+            <TasksPanel tasks={tasks} />
           </TabsContent>
 
           <TabsContent value="archive">
@@ -179,16 +175,10 @@ export default function App() {
   )
 }
 
-function TasksPanel({ tasks, usage }: {
+function TasksPanel({ tasks }: {
   tasks: TaskLog[]
-  usage: UsageStats | null
 }) {
   useLang()
-  const n = (v: number | undefined) => (v ?? 0).toLocaleString()
-  // cc-switch 公式：新输入 = tokens_in − cached_tokens（cached 是缓存命中的历史部分）
-  const newInput = Math.max(0, (usage?.tokens_in ?? 0) - (usage?.cached_tokens ?? 0))
-  const hitRate = usage?.cache_hit_rate ?? 0
-  const msgs = usage?.message_count ?? 0
   // 明细：最新在前 + 平台/状态过滤 + 分页
   const [fp, setFp] = useState('')
   const [fs, setFs] = useState('')
@@ -205,52 +195,6 @@ function TasksPanel({ tasks, usage }: {
   const statuses = [...new Set(tasks.map((t) => t.status))]
   return (
     <div className="space-y-4">
-      {/* 顶部统计卡片：真实产出 / 真实输入 / 前缀缓存命中 */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">{t('tasks.output')}</span>
-              <ArrowDownRight className="h-4 w-4 text-emerald-500" />
-            </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_out)}</div>
-            <div className="text-xs text-muted-foreground">
-              {t('tasks.outputHint')}
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">{t('tasks.input')}</span>
-              <ArrowUpRight className="h-4 w-4 text-sky-500" />
-            </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.tokens_in)}</div>
-            <div className="text-xs text-muted-foreground">
-              {t('tasks.inputHint')} <span className="text-sky-500">{n(newInput)}</span>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">{t('tasks.cached')}</span>
-              <Database className="h-4 w-4 text-violet-500" />
-            </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">{n(usage?.cached_tokens)}</div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-violet-500 transition-all"
-                style={{ width: `${(hitRate * 100).toFixed(1)}%` }}
-              />
-            </div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              {t('tasks.hitRate')} {(hitRate * 100).toFixed(1)}% · {t('tasks.savedRerun')} {msgs} {t('tasks.messages')}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
       {/* 每轮明细日志 */}
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -288,23 +232,18 @@ function TasksPanel({ tasks, usage }: {
                 <TableHead>{t('tasks.downstream')}</TableHead>
                 <TableHead>{t('tasks.platform')}</TableHead>
                 <TableHead>{t('tasks.status')}</TableHead>
-                <TableHead className="text-right">{t('tasks.inputCol')}</TableHead>
-                <TableHead className="text-right">{t('tasks.cachedCol')}</TableHead>
-                <TableHead className="text-right">{t('tasks.outputCol')}</TableHead>
                 <TableHead className="text-right">{t('tasks.duration')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
                     {t('tasks.noTasks')}
                   </TableCell>
                 </TableRow>
               )}
-              {rows.map((t) => {
-                const hit = Math.min(1, (t.cached_tokens ?? 0) / Math.max(1, t.tokens_in ?? 1))
-                return (
+              {rows.map((t) => (
                   <TableRow key={t.task_id}>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
                       {new Date(t.ts * 1000).toLocaleString()}
@@ -321,22 +260,11 @@ function TasksPanel({ tasks, usage }: {
                         {t.status}
                       </Badge>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-right tabular-nums">{n(t.tokens_in)}</TableCell>
-                    <TableCell className="whitespace-nowrap text-right">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-1 w-8 overflow-hidden rounded-full bg-muted">
-                          <span className="block h-full rounded-full bg-violet-500" style={{ width: `${(hit * 100).toFixed(0)}%` }} />
-                        </span>
-                        <span className="tabular-nums">{n(t.cached_tokens)}</span>
-                      </span>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right tabular-nums">{n(t.tokens_out)}</TableCell>
                     <TableCell className="whitespace-nowrap text-right text-muted-foreground tabular-nums">
                       {t.duration_ms ? `${(t.duration_ms / 1000).toFixed(1)}s` : '—'}
                     </TableCell>
                   </TableRow>
-                )
-              })}
+                ))}
             </TableBody>
           </Table>
           {pages > 1 && (

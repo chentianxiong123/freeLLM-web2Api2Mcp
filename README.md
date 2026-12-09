@@ -1,20 +1,24 @@
 # AIaiweb2mcp
 
-> 把网页版大模型接成 MCP 工具，并**如实统计上游 token 消耗**。
+> 把网页版大模型接成 MCP 工具，**归档时如实统计上游 token 消耗**。
 
 ## 为什么存在（项目定位）
 
 网页版 LLM（豆包 / DeepSeek / Kimi / 通义 / 智谱 / 元宝 / 秘塔）不提供 API，
 但 agent 需要它们的能力。本项目用**你自己的登录态 + 真浏览器**，把网页对话能力
-暴露成标准 MCP 工具，并把每一轮**上游真实处理的 token**记进账。
+暴露成标准 MCP 工具。
 
 这不是绕过付费、不是盗号、不是攻击——是**把 GUI 接口化**：
 用本来就有权访问的会话，让 agent 也能用。工具链在历史上一直这么演进
 （网站 → API → agent 接口）；等厂商自己开放 agent 接口那天，这层自然退场。
 
-**根目标是记账**：统计一切 token 消耗——cached（上游复用的历史）、
-输入（提示词 + 检索注入）、输出（答案 + 思考区）——对齐 OpenAI usage 语义，
-落盘持久化、不丢账。抓取只是拿数据的手段。
+**根目标是把 GUI 接口化**：用本来就有权访问的会话，让 agent 也能用。
+工具链在历史上一直这么演进（网站 → API → agent 接口）；等厂商自己开放
+agent 接口那天，这层自然退场。
+
+**用量统计在归档时做，不在运行时**：运行时每轮记 token 是不必要的开销和暴露面；
+改为**归档落盘时**从抓回的会话估算 token（按平台分项 + 总账，对齐 OpenAI usage 语义）。
+运行时零记账，统计挪到事后。
 
 > 时代背景：2026 年反检测/Agent 浏览器成为热点（browser-use 12 万 stars，
 > stealth 类项目 3.5× 增长）。今天的灰色地带正在变成明天的标准层。
@@ -25,14 +29,14 @@
 |---|---|---|
 | v1 | DeepSeek/Qwen 网页端 → OpenAI API 代理 | 🪦 归档（见 LEGACY.md） |
 | v2 | 同一项目改为 MCP Server | 🪦 归档 |
-| **v3（当前，tag v9）** | 原创 AIaiweb2mcp 核心 + 管理台 + MCP 工具 + token 账 | 🟢 主线 |
+| **v3（当前，tag v9）** | 原创 AIaiweb2mcp 核心 + 管理台 + MCP 工具 + 归档时用量统计 | 🟢 主线 |
 
 ## 核心能力
 
 - **MCP 工具（4 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat` / `webchat_detailed`
 - **握手定死上游**：一个 token = 一个 (平台, 模式) = 一个持久会话，终身复用
-- **token 账**：OpenAI 口径（cached + new_input / answer + thinking）、高估系数、
-  每轮日志 + 会话累积账，落盘重启不丢
+- **归档时用量统计**：OpenAI 口径（new_input / answer + thinking），高估系数，
+  归档落盘时按平台累加；**运行时零记账**（降低开销与暴露面）
 - **结构化返回**：思考区 + 引用来源（`{url,title,snippet,date}`）不进正文、可核验
 - **健壮性**：配错 selector / 掉登录 / 验证码 → 明确抛错（不静默兜底）；
   失败后自动重建 page；平台冷却
@@ -56,9 +60,9 @@ core/                 原创核心层
 ├── async_driver.py    async driver（事件驱动等待 + 验证码事件）
 ├── ask.py / async_ask.py  调用编排（同步=MCP后台 / async=MCP主路径）
 ├── hub.py             常驻浏览器 Hub（单例、per-platform 锁、page 恢复）
-├── sessions.py        持久会话池（token → 上游会话 + 累计账）
+├── sessions.py        持久会话池（token → 上游会话绑定，无 token 账）
 ├── scheduler.py       per-platform 锁 + 冷却
-├── tasks.py           token 记账 + 日志（对齐 OpenAI usage）
+├── tasks.py           任务日志（运维事实，无 token；用量统计迁到 archive.py）
 ├── mcp.py             MCP 工具定义
 ├── login*.py / cookies.py  登录与登录态
 ├── sysapi.py / lock.py     系统通知 / 文件锁

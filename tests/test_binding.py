@@ -69,35 +69,37 @@ def test_no_unbind_api(tmp_path):
     assert not hasattr(p, "unbind_consumer")
 
 
-def test_session_accumulates_rounds_and_tokens(tmp_path):
-    """会话自带累计账：轮数 + token 累加，标题首轮自动生成。"""
+def test_session_no_token_accounting(tmp_path):
+    """会话表只存绑定关系：不再累积 token/rounds，bind 不再接受 usage 参数。"""
+    import inspect
+
     p = sessions_mod.SessionPool(tmp_path / "sessions.json")
-    # 握手绑定（不算轮数）
+    # bind 已无 usage 参数（用量统计迁到归档）
+    assert "usage" not in inspect.signature(p.bind).parameters
+
     p.bind("t1", "metaso", "简洁", count=False)
     e = p.get("t1")
-    assert e["rounds"] == 0 and e["tokens_in"] == 0
+    assert "rounds" not in e
+    assert e.get("calls", 0) == 0
 
-    # 第 1 轮：记账 + 轮数 + 标题
-    u1 = {"tokens_in": 10, "tokens_out": 20, "cached_tokens": 0, "rounds": 1}
+    # 第 1 轮：只写 cid/url/title，不碰 token
     p.bind("t1", "metaso", "简洁", cid="cid1", url="https://x/1",
-           title="量子退相干原理", usage=u1, count=False)
+           title="量子退相干原理", count=False)
     e = p.get("t1")
-    assert e["rounds"] == 1 and e["tokens_in"] == 10 and e["tokens_out"] == 20
     assert e["title"] == "量子退相干原理" and e["cid"] == "cid1"
+    assert "tokens_in" not in e and "tokens_out" not in e
+    assert "cached_tokens" not in e and "rounds" not in e
 
-    # 第 2 轮：累加（不覆盖）
-    u2 = {"tokens_in": 15, "tokens_out": 25, "cached_tokens": 10, "rounds": 1}
-    p.bind("t1", "metaso", "简洁", cid="cid1", url="https://x/1",
-           usage=u2, count=False)
+    # 第 2 轮：calls 累加（count=True 时），但仍无 token 字段
+    p.bind("t1", "metaso", "简洁", cid="cid1", url="https://x/1")
     e = p.get("t1")
-    assert e["rounds"] == 2
-    assert e["tokens_in"] == 25 and e["tokens_out"] == 45
-    assert e["cached_tokens"] == 10
+    assert e["calls"] == 1
+    assert "tokens_in" not in e
     assert e["title"] == "量子退相干原理"  # 标题不被覆盖
 
     # 落盘持久（重启后仍在）
     e2 = sessions_mod.SessionPool(tmp_path / "sessions.json").get("t1")
-    assert e2["rounds"] == 2 and e2["tokens_in"] == 25
+    assert e2["cid"] == "cid1" and "tokens_in" not in e2
 
 
 def test_global_pool_not_touched(tmp_path):

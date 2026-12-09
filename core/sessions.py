@@ -3,21 +3,20 @@
 **一个 token = 一个 (平台, 模式) = 一个上游会话**，握手时定死，终身复用。
 
 键就是 consumer 本身（不再是 consumer+槽）：
-    {consumer: {consumer, platform, model, cid, url, title, rounds,
-                tokens_in, tokens_out, cached_tokens,
+    {consumer: {consumer, platform, model, cid, url, title,
                 calls, created_at, last_used}}
     - platform : 握手时选定的上游平台（定死）
     - model    : 握手时选定的模式（定死；平台不支持模式时为 ""）
     - cid      : 上游会话 id（从 URL 提取）
     - url      : 上游会话真实 URL（续接直接 goto，不靠模板反推）
     - title    : 会话标题/简介（从首轮提问生成，可编辑）
-    - rounds   : 对话轮数（每次成功提问 +1）
-    - tokens_* : 该会话累计 token 账（**真统计数据，与会话同寿，不能乱删**）
-    - calls    : 成功 bind 次数（兼容旧字段）
+    - calls    : 成功 bind 次数
+
+    用量（token）统计**不在会话表里**——已迁到归档（core/archive.py），
+    归档落盘时按 platform 累加，运行时零记账。
 
 **为什么键只有 consumer**：模式在会话中途可能切不了（平台限制），
 所以「平台+模式」是会话的一部分，跟 token 一起定死。
-记账 key 也用 consumer:platform:model —— 与本池一一对应，不可能串账。
 """
 
 from __future__ import annotations
@@ -78,20 +77,16 @@ class SessionPool:
     def bind(
         self, consumer: str, platform: str, model: str = "",
         cid: str = "", url: str = "", title: str = "",
-        *, count: bool = True, usage: dict | None = None,
+        *, count: bool = True,
     ) -> dict:
         """写 token 的绑定 + 会话内容。
 
         platform/model 是握手时定死的；再次 bind 不会改它们。
-        `usage` 是本轮账（tokens_in/out/cached/thinking/retrieved），
-        累加进会话的累计字段（与会话同寿，长期持久化，不能乱删）。
+        会话表只存绑定关系（platform/model/cid/url/title + calls），
+        **不累积 token** —— 用量统计已迁到归档（core/archive.py）。
         """
         with self._lock:
             prev = self._m.get(consumer, {})
-            acc = {
-                k: prev.get(k, 0) + int((usage or {}).get(k, 0))
-                for k in ("tokens_in", "tokens_out", "cached_tokens", "rounds")
-            }
             self._m[consumer] = {
                 "consumer": consumer,
                 "platform": platform or prev.get("platform", ""),
@@ -102,7 +97,6 @@ class SessionPool:
                 "created_at": prev.get("created_at") or time.time(),
                 "last_used": time.time(),
                 "calls": prev.get("calls", 0) + (1 if count else 0),
-                **acc,
             }
             self._save()
             return dict(self._m[consumer], key=consumer)
@@ -110,8 +104,7 @@ class SessionPool:
     def delete(self, consumer: str) -> bool:
         """删除一个会话（按 token）。
 
-        只删会话池条目；usage.json 里的账是历史事实，**不删**
-        （强迫症统计：真实消耗过就永远留着）。
+        只删会话池条目（绑定关系）；历史归档记录不受影响。
         """
         with self._lock:
             if consumer in self._m:

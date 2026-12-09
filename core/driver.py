@@ -353,8 +353,7 @@ class WebDriver:
         """抓引用来源（url/title/snippet/date）。
 
         来源不参与回答正文；用途：
-        ① 估算检索注入长度 → tokens_in 的 new_input 部分
-        ② 回调给调用方，供下游核验事实
+        回调给调用方，供下游核验事实（用量统计在归档时做，运行时不估算 token）
 
         很多平台把来源收在抽屉里（如 DeepSeek 答案下方的「N 个网页」），
         配了 `sources_trigger_selector` 且没抓到条目时，先点开再抓。

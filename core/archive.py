@@ -386,6 +386,70 @@ def _save_state(platform: str, st: dict) -> None:
         json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+# ---- 用量统计（从运行时迁到归档：运行时零记账，归档落盘时算）----
+USAGE_FILE = DATA_DIR / "usage.json"
+_USAGE_LOCK = threading.Lock()
+_CN_CHARS_PER_TOKEN = 1.0    # 汉字：1 字 = 1 token（官方 0.6 → 高估 67%）
+_EN_CHARS_PER_TOKEN = 2.0    # 英文/标点/数字/空格：2 字 = 1 token（高估 67%+）
+
+
+def estimate_tokens(text: str) -> int:
+    """估算 token 数（高估口径，宁可多算不可漏算）。
+
+    网页版上游不回传 usage，只能按字符估。汉字 1 字=1 token、其余 2 字=1 token。
+    仅在**归档时**对已抓回的消息算，不在运行时记账（降低运行时开销与暴露面）。
+    """
+    if not text:
+        return 0
+    cn = sum(1 for c in text if "\u4e00" <= c <= "\u9fff" or "\u3400" <= c <= "\u4dbf")
+    en = len(text) - cn
+    return max(1, int(cn / _CN_CHARS_PER_TOKEN + en / _EN_CHARS_PER_TOKEN))
+
+
+def _empty_usage() -> dict:
+    return {"message_count": 0, "tokens_in": 0, "tokens_out": 0,
+            "by_platform": {}}
+
+
+def record_usage(platform: str, record: dict) -> None:
+    """把一条归档记录的 token 估算累加进 usage.json（按 platform 分项 + 总账）。
+
+    在归档落盘时调用（append_record），不在运行时。tokens_in = 所有 user 消息，
+    tokens_out = 所有 assistant 回答（含思考 stages 文本）。
+    写失败不抛（统计不该毁掉已抓到的数据）。
+    """
+    try:
+        tokens_in = tokens_out = msgs = 0
+        for m in record.get("messages") or []:
+            msgs += 1
+            content = m.get("content") or ""
+            if m.get("role") == "user":
+                tokens_in += estimate_tokens(content)
+            else:
+                tokens_out += estimate_tokens(content)
+                for st in m.get("thinking") or []:
+                    for t in st.get("texts") or []:
+                        tokens_out += estimate_tokens(t.get("text") or "")
+        if not msgs:
+            return
+        with _USAGE_LOCK:
+            USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            u = _empty_usage()
+            if USAGE_FILE.exists():
+                u = {**u, **json.loads(USAGE_FILE.read_text(encoding="utf-8"))}
+            u["message_count"] += msgs
+            u["tokens_in"] += tokens_in
+            u["tokens_out"] += tokens_out
+            per = u["by_platform"].get(platform) or {"message_count": 0, "tokens_in": 0, "tokens_out": 0}
+            per["message_count"] += msgs
+            per["tokens_in"] += tokens_in
+            per["tokens_out"] += tokens_out
+            u["by_platform"][platform] = per
+            USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as e:  # noqa: BLE001 - 统计失败不影响归档
+        _log_error(platform, f"用量统计失败: {e}")
+
+
 def append_record(platform: str, record: dict) -> Path:
     """追加写一条归档记录（按天分文件）。
 
@@ -402,6 +466,7 @@ def append_record(platform: str, record: dict) -> Path:
     except OSError as e:
         _log_error(platform, f"写入归档失败 {f}: {e}")
         raise
+    record_usage(platform, record)   # 归档时统计用量（运行时不记账）
     return f
 
 

@@ -11,8 +11,6 @@ interface Props {
   refresh: () => void
 }
 
-const n = (v: number | undefined) => (v ?? 0).toLocaleString()
-
 export default function SessionsPanel({ sessions, plats: _plats, refresh }: Props) {
   useLang()
   return (
@@ -35,9 +33,6 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                 <TableHead>{t('sessions.colToken')}</TableHead>
                 <TableHead>{t('sessions.colPlatform')}</TableHead>
                 <TableHead>{t('sessions.colRounds')}</TableHead>
-                <TableHead>{t('sessions.colIn')}</TableHead>
-                <TableHead>{t('sessions.colOut')}</TableHead>
-                <TableHead>{t('sessions.colCached')}</TableHead>
                 <TableHead>{t('sessions.colLastUsed')}</TableHead>
                 <TableHead>{t('sessions.colActions')}</TableHead>
               </TableRow>
@@ -60,9 +55,6 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                     {s.platform}{s.model ? ` / ${s.model}` : ''}
                   </TableCell>
                   <TableCell className="tabular-nums">{s.rounds ?? s.calls ?? 0}</TableCell>
-                  <TableCell className="text-right tabular-nums">{n(s.tokens_in)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{n(s.tokens_out)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{n(s.cached_tokens)}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">
                     {new Date(s.last_used * 1000).toLocaleString()}
                   </TableCell>

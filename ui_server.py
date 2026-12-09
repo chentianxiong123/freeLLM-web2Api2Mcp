@@ -909,17 +909,6 @@ def api_archive_export(platform: str = "", format: str = "jsonl") -> str:
     return tutor_archive.archive_export(platform=platform, fmt=format)
 
 
-@app.get("/api/usage")
-def api_usage() -> dict:
-    """累计用量：调用数 / 字符数 / token 估算（按平台 + 总账）。"""
-    return tasks.usage_stats()
-
-
-# ---------------------------------------------------------------------------
-# SPA fallback（前端 URL 路由：/sessions 等深链返回 index.html，由前端路由接管）
-# ---------------------------------------------------------------------------
-
-
 @app.get("/favicon.svg", include_in_schema=False)
 def favicon_svg() -> FileResponse:
     """页签图标 SVG（现代浏览器）。"""

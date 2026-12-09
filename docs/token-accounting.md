@@ -1,5 +1,11 @@
 # Token 账口径（对齐 OpenAI Chat Completions `usage`）
 
+> **⚠️ 2026-12-09 迁移**：用量统计已从**运行时每轮记账**改为**归档落盘时统计**。
+> 运行时零记账（降低开销与暴露面）；改为归档时从抓回的会话估算 token
+> （`core/archive.py` 的 `record_usage` / `estimate_tokens`，按 platform 累加 `usage.json`）。
+> 下文口径说明仍适用（字段语义对齐 OpenAI），只是**计算时机从「每轮提问」移到「归档时」**，
+> 且**不再有 per-consumer 的 `history`**（归档记录无 consumer 维度，按 platform 记）。
+
 > 本项目的 token 统计**不自造口径**，直接对齐 OpenAI 协议字段。
 > 网页版上游不回传 usage，所以每个字段由我们**按协议语义估算**，
 > 但**字段含义和 OpenAI 完全一致**，下游可直接消费。
