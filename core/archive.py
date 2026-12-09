@@ -345,7 +345,13 @@ def get_adapter(platform: str) -> BaseAdapter:
     """
     a = _ADAPTERS.get(platform)
     if a is None and platform.startswith("mock"):
-        a = MetasoAdapter(platform=platform)
+        # chat_url 用 mock 平台自己的 url（否则记到 JSONL 的 url 是秘塔域名）
+        try:
+            base = get_provider(platform).url.rstrip("/")
+            chat_url = f"{base}/chat/{{id}}"
+        except Exception:
+            chat_url = None
+        a = MetasoAdapter(platform=platform, chat_url=chat_url)
         _ADAPTERS[platform] = a
     if a is None:
         raise KeyError(f"平台 {platform!r} 尚无归档适配器（已适配：{', '.join(_ADAPTERS)}）")

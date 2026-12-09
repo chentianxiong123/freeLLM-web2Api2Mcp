@@ -91,15 +91,12 @@ _mcp_app = mcp_server.streamable_http_app(
 async def _lifespan(app: FastAPI):
     # MCP session manager 的 task group 靠 lifespan 初始化（mount 子 app 不会自动跑）
     async with _mcp_app.router.lifespan_context(_mcp_app):
-        # 种子 → 工作副本（登录态软链回种子；垃圾留在副本，用完即删）
-        from core.profile_seed import prepare_work
-        w = prepare_work()
-        print(f"[profile] 工作副本就绪: {w}（登录态软链回种子）", flush=True)
+        # profile：Chrome 直接跑在唯一目录，登录态也在里头（无种子/副本/软链）
+        from core.config import profile_dir
+        print(f"[profile] 使用 profile: {profile_dir()}（Chrome 直接读写）", flush=True)
         yield
-        # 服务关闭时删工作副本
-        from core.profile_seed import discard_work
-        discard_work()
-        print("[profile] 工作副本已删，种子保留登录态", flush=True)
+        # 服务关闭无需清理（没有用完即删的副本）
+        print("[profile] 服务关闭。", flush=True)
 
 
 app = FastAPI(title="AIweb2mcp 控制台", lifespan=_lifespan)

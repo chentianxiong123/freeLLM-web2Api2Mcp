@@ -18,8 +18,8 @@ PROFILES_DIR: Path = Path(
     os.environ.get("AIWEB2MCP_PROFILES_DIR", DATA_DIR / "profiles")
 )
 LOGS_DIR: Path = DATA_DIR / "logs"
-# profile 根目录可配置（默认 data/profiles）：种子 <browser>/ + 工作副本 <browser>_work/。
-# 缓存不再软链到项目外（那套绝对路径软链改名后全断，已废弃），由 Chrome 在工作副本正常存。
+# profile 根目录可配置（默认 data/profiles）：单一目录 <browser>/，Chrome 直接在里头跑、
+# 直接读写登录态。没有种子/副本/软链那套（已彻底废弃）。
 PLATFORM_DATA: Path = Path(
     os.environ.get("AIWEB2MCP_PLATFORM_DATA", ROOT / "tutor_platforms_data.json")
 )
@@ -279,6 +279,15 @@ def _save_settings(s: dict) -> None:
 
 def get_browser() -> str:
     return _settings()["browser"]
+
+
+def profile_dir() -> Path:
+    """唯一 profile 目录（Chrome 直接跑这里，登录态也存这里）。
+
+    没有种子/工作副本/软链——那套已彻底废弃删除。
+    """
+    name = get_browser()
+    return PROFILES_DIR / ("chromium" if name == "chromium" else name)
 
 
 def set_browser(value: str) -> None:

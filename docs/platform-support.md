@@ -7,9 +7,9 @@
 
 | 层 | 位置 | Linux | macOS | Windows | 验证状态 |
 |---|---|---|---|---|---|
-| 平台识别 | `core/platform.py` | `IS_LINUX` / `seed+work` | `IS_MACOS` / `seed+work` | `IS_WINDOWS` / `direct` | ✅ Linux 实测，其余逻辑审查 |
+| 平台识别 | `core/platform.py` | `IS_LINUX` | `IS_MACOS` | `IS_WINDOWS` | ✅ Linux 实测，其余逻辑审查 |
 | 文件锁 | `core/lock.py` | `fcntl.flock` | `fcntl.flock`（Darwin） | `msvcrt.locking` / 进程内锁 | ✅ Linux 实测；Windows 降级分支 patch 模拟过（含"每实例新建锁不互斥"bug 修复） |
-| profile 策略 | `core/profile_seed.py` | 种子+副本+软链 | 同 Linux（APFS） | 完全不管，Chrome 自己管 | ✅ Linux 端到端实测；Windows 分支 patch 模拟过 |
+| profile | `core/config.py::profile_dir` | 单一目录，Chrome 直接管 | 同左 | 同左 | ✅ 三平台统一（旧种子/副本/软链已废弃） |
 | 桌面通知 | `core/browser.py::_notify` | `notify-send` | `osascript` | PowerShell NotifyIcon | ❌ 未测（无实机），代码逻辑清晰 |
 | 登录子进程 | `core/login.py` | `start_new_session=True` | 同 Linux | 不传该参数（Windows Popen 不支持） | ✅ Linux 实测；Windows 分支逻辑审查 |
 | 新对话快捷键 | `core/driver.py` / `async_driver.py` | `Control+j` | 自动转 `Meta+j`（Cmd） | `Control+j` | ✅ Linux 实测（mock e2e）；macOS 转换逻辑审查 |

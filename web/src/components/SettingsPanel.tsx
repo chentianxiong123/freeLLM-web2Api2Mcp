@@ -1,20 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Download, Upload, Save, Monitor, Database, Globe, Bell, Server, KeyRound, SlidersHorizontal } from 'lucide-react'
 import { api, type Settings, getPassword, setPasswordLocal } from '@/lib/api'
-import { t, setLang, type Lang } from '@/lib/i18n'
+import { t } from '@/lib/i18n'
+import { applyAppearance } from '@/lib/appearance'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import LoginStateDialog from '@/components/LoginStateDialog'
-
-function applyAppearance(s: Settings | null) {
-  if (!s) return
-  const theme = s.theme || 'system'
-  const dark = theme === 'dark' || (theme === 'system' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.classList.toggle('dark', dark)
-  if (s.language) setLang(s.language as Lang)
-}
 
 export default function SettingsPanel({ refresh }: { refresh: () => void }) {
   const [s, setS] = useState<Settings | null>(null)

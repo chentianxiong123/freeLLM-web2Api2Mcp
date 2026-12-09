@@ -25,8 +25,8 @@ from core.config import (
     get_mode,
     get_provider,
     load_providers,
+    profile_dir,
 )
-from core.profile_seed import prepare_work
 
 STATE_FILE = DATA_DIR / "state.json"
 
@@ -127,7 +127,7 @@ class BrowserHub:
             self._cdp = False
             # Xvfb 模式：浏览器跑在虚拟屏上（有头，真窗口，不打断用户）
             self._context = await self._pw.chromium.launch_persistent_context(
-                user_data_dir=prepare_work(),
+                user_data_dir=str(profile_dir()),
                 channel=channel(),
                 headless=get_headless(),
                 handle_sigint=False,
@@ -297,7 +297,7 @@ class BrowserHub:
             drv = AsyncWebDriver(page, provider)
             logged = await drv.check_logged_in()
         finally:
-            # 检测完关掉辅助页（登录态靠 symlink 写种子，关页不丢）
+            # 检测完关掉辅助页（登录态在唯一 profile 里，Chrome 直接读写，关页不丢）
             self._aux_pages.pop(f"login:{key}", None)
             try:
                 if not page.is_closed():
