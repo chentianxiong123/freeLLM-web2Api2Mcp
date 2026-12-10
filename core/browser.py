@@ -200,26 +200,3 @@ def notify_done(platform: str, ok: bool = True) -> None:
     else:
         _notify("❌ aiweb2mcp 调用失败", f"{platform} 调用失败。", urgency="low")
 
-
-def hide_window(page) -> None:
-    """把窗口**持续性**移出屏幕（一次性，进程存活期间不再恢复）。
-
-    用 CDP setWindowBounds 改 **left 坐标**（不是 windowState=minimized）：
-    实测 bring_to_front() 会把 minimized 恢复成 normal，但不会改 left；
-    且 left 移出屏幕时 windowState 仍是 normal（有头真 GPU/UA 不变）。
-    """
-    try:
-        cdp = page.context.new_cdp_session(page)
-        win = cdp.send("Browser.getWindowForTarget")
-        cdp.send("Browser.setWindowBounds", {
-            "windowId": win["windowId"],
-            "bounds": {"left": 99999, "top": 0},
-        })
-    except Exception:  # noqa: BLE001 - 非 CDP/失败不阻断提问
-        pass
-
-
-
-
-
-

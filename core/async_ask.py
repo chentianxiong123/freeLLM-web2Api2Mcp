@@ -87,6 +87,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 drv = get_driver(platform)(page, provider, headless=get_headless())
                 # 持久化池：token → (平台, 模式, 会话)
                 entry = sessions.pool.get(consumer) or {}
+                if entry:
+                    sessions.pool.touch(consumer)  # 每次使用刷新 last_used（list_tokens 排序依赖）
                 cid = entry.get("cid") or ""
                 if entry.get("url"):
                     await drv.goto_session(entry["url"])
@@ -109,10 +111,11 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                         f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），"
                         f"请在管理台重新登录后再试")
 
-                await drv.set_model(model)
-                # 选项只在新会话应用（页面默认「关」，点了就是会话初始态）；
-                # 续接时不碰开关，避免重置会话状态。
+                # 模型/选项都是**会话属性**：新建会话才设置（页面有模型切换 tab）；
+                # 续接时用会话已有的模型/开关，不重设（会话页无模型 tab，重设会
+                # SELECTOR_MISS 误报）。set_model 收 None = 跳过。
                 is_new = not entry.get("url") and not cid
+                await drv.set_model(model if is_new else None)
                 await drv.set_options(options if is_new else None)
                 # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
                 await drv.send(prompt)

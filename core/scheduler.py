@@ -13,7 +13,6 @@ from __future__ import annotations
 import threading
 import time
 
-from core.hub import BrowserHub
 
 
 # ============ 冷却（Cooldown）============

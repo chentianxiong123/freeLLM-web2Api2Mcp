@@ -503,119 +503,6 @@ class AsyncWebDriver:
 
     # -- 思考区 / 引用来源（对齐 OpenAI reasoning + 检索注入）-----------
 
-    async def get_thinking(self) -> str:
-        """抓思考区文本（对齐 OpenAI `completion_tokens_details.reasoning_tokens`）。
-
-        两种形态：
-        ① 思考内容就在 `thinking_selector` 里（秘塔：div.reasoning）
-        ② `thinking_body_selector` 另指内容容器，需先点 toggle 展开
-        """
-        if not self.p.thinking_selector:
-            return ""
-        toggle_sel = self.p.thinking_toggle_selector or ""
-        body_sel = self.p.thinking_body_selector or ""
-        # 秘塔形态：思考内容容器（div.reasoning）折叠时**不在 DOM 里**，
-        # 必须先点页面级 toggle 它才存在。所以先点，再找内容。
-        if toggle_sel and not body_sel:
-            tg = self.page.locator(toggle_sel).last
-            if await tg.count() and await tg.is_visible():
-                # 只在该 toggle 还没展开时点（怎么判断？内容容器不存在 = 没展开）
-                if await self.page.locator(self.p.thinking_selector).count() == 0:
-                    await tg.click()
-                    await self.page.wait_for_timeout(300)
-        boxes = self.page.locator(self.p.thinking_selector)
-        if await boxes.count() == 0:
-            raise SelectorError(
-                f"思考区选择器配了却没命中: {self.p.thinking_selector!r}"
-                f"（平台 {self.p.key}，可能改版了）")
-        box = boxes.last
-        # 形态②：另指内容容器；先展开再读
-        if body_sel and toggle_sel:
-            body = box.locator(body_sel).first
-            if await body.count() and not await body.is_visible():
-                tg = box.locator(toggle_sel).first
-                if await tg.count():
-                    await tg.click()
-                    await self.page.wait_for_timeout(200)
-        loc = box.locator(body_sel).first if body_sel else box
-        if await loc.count() == 0:
-            raise SelectorError(
-                f"思考内容选择器配了却没命中: {body_sel!r}（平台 {self.p.key}）")
-        return self._normalize(await loc.inner_text())
-
-    async def get_sources(self) -> list[dict]:
-        """抓引用来源（url/title/snippet/date）。
-
-        来源不参与回答正文（避免上下文膨胀）；用途：
-        回调给调用方，供下游核验事实（用量统计在归档时做，运行时不估算 token）
-
-        很多平台把来源收在抽屉里（如 DeepSeek 答案下方的「N 个网页」），
-        配了 `sources_trigger_selector` 且没抓到条目时，先点开再抓。
-        """
-        if not self.p.sources_item_selector:
-            return []
-        fields = self.p.source_fields or {}
-        out: list[dict] = []
-        items = self.page.locator(self.p.sources_item_selector)
-        n = await items.count()
-        # 来源面板通常是异步渲染的：先等条目出现（不点任何东西）。
-        # 等不到再尝试点 trigger 展开（抽屉型平台）。
-        if n == 0:
-            try:
-                await self.page.wait_for_function(
-                    "sel => document.querySelectorAll(sel).length > 0",
-                    arg=self.p.sources_item_selector, timeout=3000, polling=100)
-                n = await items.count()
-            except Exception:  # noqa: BLE001 - 等不到，下面尝试点开
-                pass
-        if n == 0 and self.p.sources_trigger_selector:
-            trig = self.page.locator(self.p.sources_trigger_selector).last
-            if await trig.count():
-                try:
-                    await trig.click()  # Playwright 默认 auto-wait（元素可交互才点）
-                except Exception as exc:  # noqa: BLE001 - 转成明确错误，不抛原始 timeout
-                    raise SelectorError(
-                        f"来源展开触发器点不动: {self.p.sources_trigger_selector!r}"
-                        f"（平台 {self.p.key}）") from exc
-                try:
-                    await self.page.wait_for_function(
-                        "sel => document.querySelectorAll(sel).length > 0",
-                        arg=self.p.sources_item_selector, timeout=5000, polling=100)
-                except Exception as exc:  # noqa: BLE001
-                    raise SelectorError(
-                        f"点开来源后条目仍没出现: {self.p.sources_item_selector!r}"
-                        f"（平台 {self.p.key}）") from exc
-                items = self.page.locator(self.p.sources_item_selector)
-                n = await items.count()
-        if n == 0:
-            raise SelectorError(
-                f"来源选择器配了却没命中: {self.p.sources_item_selector!r}"
-                f"（平台 {self.p.key}，可能改版了）")
-        for i in range(n):
-            it = items.nth(i)
-            rec: dict = {}
-            for field, sel in fields.items():
-                if not sel:
-                    continue
-                sub = it.locator(sel).first
-                if await sub.count() == 0:
-                    continue
-                if field == "title":
-                    a = it.locator(f"{sel} a, a").first
-                    if await a.count():
-                        rec["url"] = await a.get_attribute("href") or ""
-                        rec["title"] = (await a.inner_text()).strip()
-                    else:
-                        rec["title"] = await sub.inner_text()
-                else:
-                    rec[field] = await sub.inner_text()
-            if rec:
-                out.append(rec)
-        if not out:
-            raise SelectorError(
-                f"来源条数>0 但字段全没抓到: {self.p.source_fields}（平台 {self.p.key}）")
-        return out
-
     async def _answer_text(self) -> str:
         """配了 answer_selector 时直接取结果区（思考区/toggle/工具栏都不混进来）。
 
@@ -687,6 +574,7 @@ class AsyncWebDriver:
             raise TimeoutError("等待回答超时（回答区为空）")
         direct = await self._answer_text()
         return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
+
 
     async def wait_login_state(self, timeout: float = 10.0) -> None:
         """事件驱动等登录态渲染：轮询到 logged_in/logged_out 任一选择器出现。

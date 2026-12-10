@@ -459,18 +459,6 @@ _ADAPTERS: dict[str, BaseAdapter] = {
 
 # 商汤 DOM 版适配器（API 加密，改走 DOM 路线）
 
-
-def register_mock_adapters(platforms: dict[str, str]) -> None:
-    """注册 mock 平台的归档适配器（复用秘塔适配器逻辑，换 platform 名 + chat_url）。
-
-    mock 站点实现秘塔同格式的归档 API，所以 MetasoAdapter 直接能用。
-    platforms: {key: site_url}，如 {"mock-a": "http://127.0.0.1:8899/"}。
-    仅在 mock/e2e 场景调用（真实 platforms.json 不含 mock 平台）。
-    """
-    for key, url in platforms.items():
-        _ADAPTERS[key] = MetasoAdapter(platform=key, chat_url=url.rstrip("/") + "/chat/{id}")
-
-
 def get_adapter(platform: str) -> BaseAdapter:
     """取适配器；未探测的平台明确报错（不静默跳过）。
 

@@ -1,21 +1,15 @@
-"""选择器驱动：用平台配置的选择器操作页面（提问 / 等回答 / 续聊 / 登录检测）。
+"""共享异常类 + 浏览器交互常量。
 
-所有选择器/行为差异都来自 Provider（配置数据），代码通用。
-行为特殊平台可继承覆写（注册表在 ask 里按 key 挂载）。
+平台驱动本身在 `core/async_driver.py`（AsyncWebDriver / SenseTimeDriver）。
+这里只放**多处共用**的东西：
+- 异常类：SelectorError / LoginExpiredError / SessionLostError / CaptchaError
+- 交互常量：TYPING_* / STABLE_ROUNDS / FALLBACK_STABLE / CAPTCHA_*
+- 全局 input 锁：CDP 鼠标是浏览器级全局状态，跨平台并发只允许一把
 """
 
 from __future__ import annotations
 
-import random
-import re
 import threading
-import time
-
-from playwright.sync_api import Locator, Page
-
-from core.platform import IS_MACOS
-
-from core.config import Provider
 
 
 class SelectorError(RuntimeError):

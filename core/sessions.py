@@ -117,11 +117,6 @@ class SessionPool:
         with self._lock:
             return len(self._m)
 
-    def consumers(self) -> set[str]:
-        """现存绑定的 token 集合（孤儿 history 清理用）。"""
-        with self._lock:
-            return set(self._m.keys())
-
     def touch(self, consumer: str) -> None:
         with self._lock:
             if consumer in self._m:
