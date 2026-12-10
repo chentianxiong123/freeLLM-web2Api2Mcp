@@ -213,15 +213,13 @@ class AsyncWebDriver:
     async def new_chat(self) -> None:
         if not self.p.open_new_chat:
             return
-        wait_ms = 0 if self.p.fast_mode else 2000
         try:
             # 商汤等平台按钮带图标/空格，exact=True 匹配不到（→ fallback 到空 shortcut，
             #   新对话没开、读到旧回答）。改包含匹配，命中「发起新对话」即可。
             btn = self.page.get_by_text(self.p.new_chat_button_text, exact=False).first
             if await btn.count() > 0:
                 await btn.click()
-                if wait_ms:
-                    await self.page.wait_for_timeout(wait_ms)
+                await self._wait_input_ready()
                 return
         except Exception:  # noqa: BLE001
             pass
@@ -231,9 +229,22 @@ class AsyncWebDriver:
             if IS_MACOS and shortcut.startswith("Control+"):
                 shortcut = "Meta+" + shortcut[len("Control+"):]
             await self.page.keyboard.press(shortcut)
-            if wait_ms:
-                await self.page.wait_for_timeout(wait_ms)
+            await self._wait_input_ready()
         except Exception:  # noqa: BLE001
+            pass
+
+    async def _wait_input_ready(self) -> None:
+        """新对话页就绪的**事件驱动**等待：等聊天输入框重新可见可输入。
+
+        取代旧的固定 wait_for_timeout(2000)——那是猜时间，网慢不够/网快浪费。
+        输入框可见+可输入 = 新对话页就绪的可靠特征，与网速无关。
+        """
+        try:
+            box = await self.pick_input()
+            if box is not None:
+                await box.wait_for(state="visible", timeout=10000)
+                await box.wait_for(state="enabled", timeout=5000)
+        except Exception:  # noqa: BLE001 - 等不到就交由 send() 再等/报错，不在这崩
             pass
 
     async def _human_click(self, box: Locator) -> None:
@@ -334,7 +345,8 @@ class AsyncWebDriver:
                     state="visible", timeout=20000)
             except Exception:  # noqa: BLE001 - 都没出现不阻塞（后续自己报错）
                 pass
-        await self.page.wait_for_timeout(3000)
+        # 删掉旧的固定 wait_for_timeout(3000)：ready_selector 已事件驱动等过页面就绪，
+        # 这 3 秒是猜时间冗余（ready 出现就浪费，没出现也救不了）。
 
     async def current_cid(self) -> str:
         deadline = time.monotonic() + 15.0
@@ -585,6 +597,24 @@ class AsyncWebDriver:
             raise TimeoutError("等待回答超时（回答区为空）")
         direct = await self._answer_text()
         return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
+
+    async def wait_login_state(self, timeout: float = 10.0) -> None:
+        """事件驱动等登录态渲染：轮询到 logged_in/logged_out 任一选择器出现。
+
+        取代旧的固定 wait_for_timeout(2000)——那是猜渲染时间，网慢误判、网快浪费。
+        至少一个登录态选择器出现 = 页面就绪，与网速无关。有界（timeout）。
+        """
+        in_sels = selector_candidates(self.p.logged_in_selector)
+        out_sels = selector_candidates(self.p.logged_out_selector)
+        if not in_sels and not out_sels:
+            return  # 没配登录态选择器，无从等，交由 check_logged_in 报错
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if in_sels and await self._first_present(in_sels) is not None:
+                return
+            if out_sels and await self._first_present(out_sels) is not None:
+                return
+            await asyncio.sleep(0.2)
 
     async def check_logged_in(self) -> bool:
         """用平台配置判断登录态。

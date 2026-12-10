@@ -306,8 +306,9 @@ class BrowserHub:
         provider = get_provider(key)
         page = await self.ensure_aux_page(f"login:{key}", provider.url)
         try:
-            await page.wait_for_timeout(2000)
             drv = AsyncWebDriver(page, provider)
+            # 事件驱动：等登录态选择器出现（取代旧固定 wait_for_timeout(2000) 猜时间）
+            await drv.wait_login_state()
             logged = await drv.check_logged_in()
         finally:
             # 检测完就关辅助页（登录态在唯一 profile 里，Chrome 直接读写，关页不丢）
