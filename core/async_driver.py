@@ -97,11 +97,19 @@ _WAIT_PROMISE_JS = r"""([timeoutMs, tickSrc, needStable]) => new Promise((resolv
   const c = window.__wait_cfg, st = window.__wait_state;
   if (!c || !st) { resolve('timeout'); return; }
   const tick = eval('(' + tickSrc + ')');
-  let debounce = null, quiet = null, finished = false;
+  let debounce = null, quiet = null, finished = false, idleTimer = null;
   const finish = (v) => { if (finished) return; finished = true;
     if (debounce) clearTimeout(debounce);
     if (quiet) clearTimeout(quiet);
+    if (idleTimer) clearTimeout(idleTimer);
     obs.disconnect(); resolve(v); };
+  // 空闲超时：**有动作（DOM 真实变化）就重置计时**，连续无动作超过
+  // timeoutMs 才判超时。模型生成慢但只要还在输出（DOM 变化）就不被绝对
+  // 超时卡死；完全无响应（页面死/模型卡）才到点超时。
+  const resetIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => finish('timeout'), timeoutMs);
+  };
   // 安静窗口：debounce 后再等 needStable×120ms 无新变化 → 重读一次确认完成
   const onQuiet = () => {
     // 安静后连 tick needStable 次，推进 tick 内部的稳定计数（文本未变则累加）
@@ -109,6 +117,8 @@ _WAIT_PROMISE_JS = r"""([timeoutMs, tickSrc, needStable]) => new Promise((resolv
     for (let i = 0; i < needStable; i++) { s = tick(); if (s === 'captcha') break; }
     if (s === 'captcha') finish('captcha');
     else if (s === 'done') finish('done');
+    // 注意：onQuiet 的重读**不是真实动作**，不重置空闲计时——
+    // 否则安静窗口会永远续命，永远不超时。
   };
   const onChange = () => {
     if (debounce) clearTimeout(debounce);
@@ -117,6 +127,8 @@ _WAIT_PROMISE_JS = r"""([timeoutMs, tickSrc, needStable]) => new Promise((resolv
     const s = tick();
     if (s === 'captcha') { finish('captcha'); return; }
     if (s === 'done') { finish('done'); return; }
+    // DOM 真实变化 = 有动作 → 重置空闲超时（生成还在进行）
+    resetIdle();
     // DOM 还在变 → 重新排安静窗口
     debounce = setTimeout(() => {
       quiet = setTimeout(onQuiet, Math.max(120, needStable * 120));
@@ -126,8 +138,9 @@ _WAIT_PROMISE_JS = r"""([timeoutMs, tickSrc, needStable]) => new Promise((resolv
   obs.observe(document.body || document.documentElement,
               {subtree: true, childList: true, characterData: true});
   onChange();  // 立即判一次（可能已完成）
-  setTimeout(() => finish('timeout'), timeoutMs);
-})"""
+  resetIdle();  // 启动空闲计时（之后每次 DOM 变化重置）
+});
+"""
 
 # ---- 全局输入锁（跨页面的鼠标/键盘是浏览器全局状态）----
 # CDP `Input.dispatchMouseEvent` 走的是**浏览器级**输入管道：

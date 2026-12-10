@@ -416,7 +416,12 @@ class WebDriver:
         return out
 
     def wait_answer(self, prompt: str, timeout: float = 90.0) -> str:
-        """轮询直到回答稳定；返回模型回答文本。"""
+        """等回答完成；**空闲超时**：有动作就重置计时。
+
+        timeout 是「连续无动作」的时长，不是绝对总时长。
+        生成中（Stop 可见）或回答文本在变 = 有动作 → 重置计时；
+        完全无响应才到点超时。
+        """
         deadline = time.monotonic() + timeout
         last, stable, saw_gen = "", 0, False
         while time.monotonic() < deadline:
@@ -425,12 +430,17 @@ class WebDriver:
             if txt:
                 gen = self._generating()
                 if gen:
+                    # 生成中 = 有动作 → 重置空闲计时
                     saw_gen = True
+                    deadline = time.monotonic() + timeout
+                    last = txt
                     continue
-                if txt == last:
-                    stable += 1
-                else:
+                if txt != last:
+                    # 回答文本在变 = 有动作 → 重置空闲计时
+                    deadline = time.monotonic() + timeout
                     stable, last = 0, txt
+                else:
+                    stable += 1
                 need = STABLE_ROUNDS if saw_gen else (
                     self.p.fallback_stable_rounds or FALLBACK_STABLE
                 )
