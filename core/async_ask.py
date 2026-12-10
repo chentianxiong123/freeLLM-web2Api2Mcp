@@ -116,7 +116,9 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做，
                 # 一个 session 一个 session 从头抓到尾，连带搜索记录）。
                 result_cid = cid or await drv.current_cid()
-                result_url = page.url
+                # session_by_url=False 的平台（商汤）URL 无会话 id，不存 url，
+                # 让主流程走 resume(cid) 按会话标识续接
+                result_url = page.url if drv.session_by_url else ""
 
                 scheduler.commit(platform)
                 if result_cid:

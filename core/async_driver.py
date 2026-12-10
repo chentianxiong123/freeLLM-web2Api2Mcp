@@ -147,6 +147,11 @@ def _input_guard() -> asyncio.Lock:
 
 
 class AsyncWebDriver:
+    #: 该平台的会话能否用 URL 定位（URL 带会话 id）。
+    #: 为 False 的平台（如商汤：URL 恒为根路径、无 id）改由 cid 承载会话标识
+    #: （商汤 cid = 侧边栏会话标题），主流程不特例。
+    session_by_url: bool = True
+
     def __init__(self, page: Page, provider: Provider, headless: bool = False) -> None:
         self.page = page
         self.p = provider
@@ -653,3 +658,207 @@ class AsyncWebDriver:
             return loc is None
         raise SelectorError(
             f"平台 {self.p.key} 没配任何登录态选择器，无法判断是否掉登录")
+
+
+class SenseTimeDriver(AsyncWebDriver):
+    """商汤专属驱动：会话续接走**侧边栏标题**，不走 URL。
+
+    商汤 URL 恒为 https://chat.sensetime.com/（无会话 id），conversation_url_fmt
+    无效（resume(goto) 会导航到假 URL）。真实会话标识在**侧边栏项标题**里
+    （= 该会话首条用户提问文本），且侧边栏是虚拟滚动（DOM count 含占位元素）。
+
+    为不破坏标准契约（resume(cid) / current_cid() / pool.bind(...,cid,url)），
+    这里把「cid」就当作「侧边栏标题」用：
+      - current_cid()   → 当前活动会话的标题（可见项去重后，取最新/活动项）
+      - resume(title)   → 点侧边栏标题匹配的项（不导航 URL）
+    主循环、MCP 工具、sessions 池全部无感。
+    """
+
+    session_by_url = False  # 商汤 URL 无会话 id；会话标识 = 侧边栏标题（见本类文档）
+
+    _USER_MSG = '[class*="PopUser_question-text"]'  # 商汤 user 消息（= 会话标题来源）
+
+    _HIST = '[class*="chat-history-item"]'
+    _STOP = '[class*="Stop_container"], [class*="Stop_mask"], [class*="stop-container" i], [class*="Stop_right"]'
+
+    async def _ensure_side_open(self) -> None:
+        """确保侧边栏展开且**历史列表加载完成**（事件驱动，不猜时间）。
+
+        商汤历史列表是异步加载 + 虚拟滚动：打开页面后约 6s 才渲染出项
+        （DOM=0 → 84），且只渲染可见区（可见≈4）。若不等加载完成直接读，
+        _visible_titles 会拿空 → current_cid 空 → 续接失败。
+        加载完成信号：出现**至少一个可见非空标题**（比 loading 图标可靠）。
+        """
+        for _ in range(2):
+            try:
+                if await self._has_visible_title():
+                    return
+            except Exception:  # noqa: BLE001
+                pass
+            # 侧边栏收起时点展开按钮
+            for sel in ('button[aria-label*="展开侧边栏"]',
+                        '[class*="sidebar"][class*="toggle"]',
+                        'button[aria-label*="菜单"]', '[class*="menu"][class*="collapse"]'):
+                try:
+                    b = self.page.locator(sel).first
+                    if await b.count() > 0 and await b.is_visible():
+                        await b.click()
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+            # 等历史加载完成（可见标题出现）
+            for _ in range(12):  # 最多 ~12s
+                try:
+                    if await self._has_visible_title():
+                        return
+                except Exception:  # noqa: BLE001
+                    pass
+                await asyncio.sleep(1.0)
+
+    async def _has_visible_title(self) -> bool:
+        """侧边栏是否已有可见非空标题（历史加载完成的信号）。"""
+        items = self.page.locator(self._HIST)
+        n = await items.count()
+        for i in range(min(n, 20)):
+            try:
+                el = items.nth(i)
+                if not await el.is_visible():
+                    continue
+                if (await el.inner_text()).strip():
+                    return True
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    async def _visible_titles(self) -> list[str]:
+        """侧边栏**可见项**的标题，按文本去重（虚拟滚动会重复渲染 + 有占位）。
+
+        只取可见 + 非空 + 去重 → 真实会话列表（标题 = 首条提问）。
+        """
+        await self._ensure_side_open()
+        items = self.page.locator(self._HIST)
+        n = await items.count()
+        out: list[str] = []
+        seen: set[str] = set()
+        for i in range(n):
+            try:
+                el = items.nth(i)
+                if not await el.is_visible():
+                    continue
+                txt = (await el.inner_text()).strip()
+            except Exception:  # noqa: BLE001 - 元素可能已 detach
+                continue
+            if not txt or txt in seen:
+                continue
+            seen.add(txt)
+            out.append(txt)
+        return out
+
+    async def _click_title(self, title: str) -> bool:
+        """点侧边栏标题匹配的项；等生成信号消失（事件驱动）。
+
+        侧边栏是虚拟滚动：目标标题可能因刷新/滚动未渲染出来，需等它出现
+        （事件驱动：轮询标题列表，最多 ~8s）。
+        """
+        await self._ensure_side_open()
+        for _ in range(8):
+            titles = await self._visible_titles()
+            if title in titles:
+                break
+            await asyncio.sleep(1.0)
+        items = self.page.locator(self._HIST)
+        n = await items.count()
+        for i in range(n):
+            try:
+                el = items.nth(i)
+                if not await el.is_visible():
+                    continue
+                txt = (await el.inner_text()).strip()
+            except Exception:  # noqa: BLE001
+                continue
+            if txt == title:
+                await el.click()
+                try:
+                    await self.page.wait_for_selector(self._STOP, state="hidden",
+                                                      timeout=30000)
+                except Exception:  # noqa: BLE001 - Stop 没出现（非生成中）→ 直接读
+                    pass
+                return True
+        return False
+
+    async def resume(self, cid: str) -> None:
+        """按标题点侧边栏项（不走 URL）。找不到 → 明确报错（会话失效）。
+
+        点完等消息区渲染出历史（会话切换是异步的），否则紧接着的
+        session_alive() 会读到空 → 误判 SESSION_LOST。
+        """
+        # 优先：当前页面本就停在该会话（hub 常驻页一直停在会话里）→ 直接续接。
+        # 不点侧边栏是因为商汤历史列表是**懒加载 + 窗口 off-screen 时不渲染**
+        # （hub 把窗口移出屏幕），点击侧边栏会等不到目标标题 → 超时。
+        try:
+            if await self._current_title() == cid:
+                return
+        except Exception:  # noqa: BLE001 - 读不到就落到侧边栏路径
+            pass
+        if not await self._click_title(cid):
+            raise SessionLostError(
+                f"商汤侧边栏找不到会话「{cid[:30]}」——可能被删了/被滚出视野，"
+                f"请重新握手。", code="SESSION_LOST")
+        await self._wait_history_rendered()
+
+    async def _current_title(self) -> str:
+        """当前会话标题 = 消息区首条 user 消息（商汤会话标题 = 首条提问）。
+
+        读的是**当前已渲染的消息区**（同步渲染，不依赖侧边栏懒加载），
+        所以窗口 off-screen 也能拿到。
+        """
+        els = self.page.locator(self._USER_MSG)
+        n = await els.count()
+        if n == 0:
+            return ""
+        return (await els.first.inner_text()).strip()
+
+    async def _wait_history_rendered(self) -> None:
+        """等会话切换后消息区渲染出内容（事件驱动，不猜时间）。"""
+        sel = self.p.message_list_selector
+        if not sel:
+            return
+        els = self.page.locator(sel)
+        for _ in range(10):  # 最多 ~10s
+            n = await els.count()
+            if n > 0:
+                for i in range(min(n, 10)):
+                    try:
+                        txt = await els.nth(i).inner_text()
+                        if txt and txt.strip():
+                            return
+                    except Exception:  # noqa: BLE001
+                        continue
+            await asyncio.sleep(1.0)
+
+    #: 首条提问文本 = 商汤会话标题（平台行为：侧边栏标题 = 首条用户提问）。
+    #: 不靠侧边栏读标题（要等 ~6s 加载），直接用提问文本当会话标识。
+    _first_prompt: str = ""
+
+    async def new_chat(self) -> None:
+        await super().new_chat()
+        self._first_prompt = ""
+
+    async def send(self, prompt: str) -> None:
+        if not self._first_prompt:
+            self._first_prompt = (prompt or "").strip()
+        await super().send(prompt)
+
+    async def current_cid(self) -> str:
+        """会话标识 = 首条提问文本（= 侧边栏标题）。秒出，不等侧边栏加载。"""
+        if self._first_prompt:
+            return self._first_prompt
+        # 未通过本驱动提问（如直接 resume 进来）→ 读侧边栏顶部标题
+        titles = await self._visible_titles()
+        return titles[0] if titles else ""
+
+    async def goto_session(self, url: str) -> None:
+        # 商汤不认 URL 会话定位；若主流程按 url 进来，退化为找最新会话
+        titles = await self._visible_titles()
+        if titles:
+            await self._click_title(titles[0])

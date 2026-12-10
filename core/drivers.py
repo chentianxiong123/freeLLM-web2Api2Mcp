@@ -31,12 +31,13 @@ def get_driver(platform: str) -> type:
 
 
 def _bootstrap() -> None:
-    """内置注册：秘塔。新供应商在自身驱动模块里 register()。"""
+    """内置注册：秘塔 + 商汤。新供应商在自身驱动模块里 register()。"""
     global _DEFAULT
-    from core.async_driver import AsyncWebDriver  # noqa: PLC0415 - 惰性避免循环导入
+    from core.async_driver import AsyncWebDriver, SenseTimeDriver  # noqa: PLC0415 - 惰性避免循环导入
 
     _DEFAULT = AsyncWebDriver
     _DRIVERS.setdefault("metaso", AsyncWebDriver)
+    _DRIVERS.setdefault("sensetime", SenseTimeDriver)
 
 
 _bootstrap()
