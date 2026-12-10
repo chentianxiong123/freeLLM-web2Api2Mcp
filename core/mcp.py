@@ -57,6 +57,15 @@ aiweb2mcp：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/�
 要换上游 → 重新握手（新 token = 新会话 = 上下文重来）。
 不做「上游挂了自动换一个」——换上游等于丢上下文。
 
+## 错误处理（工具可能返回 JSON）
+工具**成功返回文本/JSON**，失败返回 JSON `{"error": code, "message"}`。
+先判断返回是否含 `"error"` 字段，有就按 code 处理：
+- `SESSION_LOST` → 绑定的会话失效，已自动解绑 → **重新握手**
+- `NOT_LOGGED_IN` → 上游掉登录 → 管理台重新登录
+- `TIMEOUT` → 上游慢，稍后重试**同一个 token**（上下文还在）
+- `SELECTOR_MISS` → 上游改版了，报修
+- 其它 → 读 message 里的原因
+
 ## 注意事项
 - 秘塔是搜索型：适合事实/资料类问题，不适合写代码/创作。
 """
@@ -97,7 +106,9 @@ async def aiweb2mcp_handshake(
             模式也定死（有些平台会话中途不能切模式）。
 
     Returns:
-        你的专属 token + 使用说明。
+        你的专属 token + 使用说明。失败返回 JSON `{"error": code, "message"}`：
+          - NOT_MAINTAINED → 选的模式未维护，换一个（list_web_llms 里 maintained 标 false）
+          - 其它 → message 里写原因。
     """
     import uuid
 
@@ -175,7 +186,13 @@ async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "")
             不传 = 用平台默认。未维护的选项会明确报错。
 
     Returns:
-        模型回答文本。
+        成功 = **回答文本**（直接就是答案）。
+        失败 = JSON `{"error": code, "message": ...}`，按 code 分支：
+          - SESSION_LOST → 绑定的会话失效已自动解绑 → **重新 handshake**
+          - NOT_LOGGED_IN → 上游掉登录 → 去管理台重新登录
+          - TIMEOUT → 上游慢，稍后重试**同一个 token**
+          - NOT_MAINTAINED / BAD_OPTIONS → 模型/选项未维护，换一个
+          - PLATFORM_COOLDOWN → 上游冷却中，按 message 等几秒
     """
     if not token:
         return NEED_TOKEN
@@ -207,10 +224,10 @@ async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "")
 @mcp.tool()
 @mcp_error_contract
 async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
-    """同 webchat，但**结构化返回**：答案 + 会话标识。
+    """同 webchat，但**结构化返回**：答案 + 会话标识（续接/归档用）。
 
-    主功能只抓答案正文（思考区/搜索结果嗅探已移出主功能，归档功能另做），
-    所以这里没有 thinking / sources 字段。需要出处或思考区请用归档功能。
+    返回 JSON：`{"answer": <文本>, "conversation_id": <id>, "cid": <会话标识>}`。
+    失败返回 `{"error": code, "message"}`（code 同 webchat）。
     token 复用规则同 webchat（不要每次握手）。
 
     Returns:
