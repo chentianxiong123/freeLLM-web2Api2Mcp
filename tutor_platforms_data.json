@@ -231,6 +231,6 @@
   "logged_out_selector": "text=点击登录",
   "answer_selector": "[class*=\"MarkdownTextV2_markdownTextV2\"]",
   "needs_verification": false,
-  "verification_note": "2026-12-10 CDP 实测：输入 textarea、新对话=发起新对话、回答区 MarkdownTextV2_markdownTextV2（CSS Modules 前缀匹配）。思考区待开深度思考后补。"
+  "verification_note": "2026-12-10 CDP 实测：输入 textarea、新对话=发起新对话、回答区 MarkdownTextV2_markdownTextV2（CSS Modules 前缀匹配）。generating_selector=[class*=Stop_container]（事件驱动，生成中 visible / 生成完 hidden）。user=PopUser_question-text / assistant=content_msg-container。"
  }
 }
