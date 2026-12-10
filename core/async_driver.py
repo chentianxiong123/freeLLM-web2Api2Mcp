@@ -339,15 +339,18 @@ class AsyncWebDriver:
         selector = models.get("selector", "").format(model=model)
         if not selector:
             return
+        # 事件驱动等模型选择器出现（页面渲染），不再立即 count 猜（会误判）
         try:
-            tab = self.page.locator(selector).first
-            if await tab.count():
-                # 浏览器级点击 → 全局串行（跨平台并发不打架）
-                async with _input_guard():
-                    await tab.click()
-                await self.page.wait_for_timeout(600)
-        except Exception:  # noqa: BLE001 - 模式切换失败不阻塞提问
-            pass
+            await self.page.wait_for_selector(selector, timeout=8000)
+        except Exception as exc:  # noqa: BLE001 - 模型选择器没出现 → 明确报错
+            raise SelectorError(
+                f"平台 {self.p.key} 未找到模型「{model}」的切换元素: {selector!r}"
+            ) from exc
+        tab = self.page.locator(selector).first
+        # 浏览器级点击 → 全局串行（跨平台并发不打架）
+        async with _input_guard():
+            await tab.click()
+        await self.page.wait_for_timeout(600)
 
     async def set_options(self, options: dict | None) -> None:
         """切换平台选项开关（默认空实现：无选项的平台直接跳过）。
@@ -912,29 +915,31 @@ class SenseTimeDriver(AsyncWebDriver):
         mcfg = self.p.models or {}
         if not mcfg:
             return
-        try:
-            # 已是目标模型就跳过：点开下拉会干扰当前会话（商汤切换模型会重置会话视图）
-            cur = self.page.locator('[class*="ModelSelector_text__"]').first
-            if await cur.count() > 0 and model in (await cur.inner_text()):
-                return
-            # ① 点开下拉
-            drop = self.page.locator(mcfg.get("selector", "")).first
-            if await drop.count() == 0:
-                return
-            # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
-            async with _input_guard():
-                await drop.click()
-                await self.page.wait_for_timeout(400)
-                # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
-                item_sel = mcfg.get("item_selector", "")
-                if not item_sel:
-                    return
-                item = self.page.locator(f"{item_sel}:has-text('{model}')").first
-                if await item.count() > 0:
-                    await item.click()
-                await self.page.wait_for_timeout(600)
-        except Exception:  # noqa: BLE001 - 切换失败不阻塞提问
-            pass
+        # 已是目标模型就跳过：点开下拉会干扰当前会话（商汤切换模型会重置会话视图）
+        cur = self.page.locator('[class*="ModelSelector_text__"]').first
+        if await cur.count() > 0 and model in (await cur.inner_text()):
+            return
+        # ① 点开下拉
+        drop_sel = mcfg.get("selector", "")
+        drop = self.page.locator(drop_sel).first
+        if await drop.count() == 0:
+            raise SelectorError(
+                f"平台 {self.p.key} 模型下拉未出现: {drop_sel!r}")
+        # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
+        async with _input_guard():
+            await drop.click()
+            await self.page.wait_for_timeout(400)
+            # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
+            item_sel = mcfg.get("item_selector", "")
+            if not item_sel:
+                raise SelectorError(
+                    f"平台 {self.p.key} 没配模型项选择器 item_selector")
+            item = self.page.locator(f"{item_sel}:has-text('{model}')").first
+            if await item.count() == 0:
+                raise SelectorError(
+                    f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}")
+            await item.click()
+            await self.page.wait_for_timeout(600)
 
     async def set_options(self, options: dict | None) -> None:
         """商汤选项开关（深度思考/联网）：点 `[class*='chatTypeSelector']` 对应项。
@@ -952,21 +957,19 @@ class SenseTimeDriver(AsyncWebDriver):
             sel = cfg.get("selector") or ""
             if not sel:
                 continue  # 未维护/无 selector（视频理解）→ 跳过
+            loc = self.page.locator(sel).first
+            if await loc.count() == 0:
+                raise SelectorError(
+                    f"平台 {self.p.key} 选项「{name}」开关未出现: {sel!r}")
+            async with _input_guard():
+                await loc.click()  # 默认关 → 点一次 = 开
+            await self.page.wait_for_timeout(400)
+            # 商汤「联网」点击会弹出说明浮层（ant-popover-open），
+            # 不关会挡住后续交互（续接点侧边栏被浮层挡 → 超时）。Esc 关闭。
             try:
-                loc = self.page.locator(sel).first
-                if await loc.count() == 0:
-                    continue
-                async with _input_guard():
-                    await loc.click()  # 默认关 → 点一次 = 开
-                await self.page.wait_for_timeout(400)
-                # 商汤「联网」点击会弹出说明浮层（ant-popover-open），
-                # 不关会挡住后续交互（续接点侧边栏被浮层挡 → 超时）。Esc 关闭。
-                try:
-                    await self.page.keyboard.press("Escape")
-                    await self.page.wait_for_timeout(200)
-                except Exception:  # noqa: BLE001
-                    pass
-            except Exception:  # noqa: BLE001 - 选项切换失败不阻塞提问
+                await self.page.keyboard.press("Escape")
+                await self.page.wait_for_timeout(200)
+            except Exception:  # noqa: BLE001 - Esc 关浮层失败不阻断
                 pass
 
     async def new_chat(self) -> None:

@@ -1,6 +1,6 @@
 # AIchat 归档层设计
 
-> 状态：**设计 + 实现中**。基线 tag：`v10-pre-archive-refactor`
+> 状态：**已实现**（契约见 `docs/archive-schema.md`，冻结 v1）。基线 tag：`v10-pre-archive-refactor`
 > 参考实现调研：`docs/metaso-archive-api.md`（秘塔实测）、`docs/archive-design.md`（历史稿，本文件取代之）
 
 ---
