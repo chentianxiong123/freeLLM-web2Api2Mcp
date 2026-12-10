@@ -708,7 +708,7 @@ async def _run_job_locked(job: ArchiveJob, hub) -> None:
         # 统一契约：消费适配器迭代器（流式），一边抓一边落盘（中断可续）
         gen = adapter.iter_sessions(page)
         job.stage = "iter_sessions"
-        for rec in gen:
+        async for rec in gen:
             sid = rec.get("session_id", "")
             if not sid or sid in state.get("archived", {}):
                 continue  # 增量去重：已归档的跳过
