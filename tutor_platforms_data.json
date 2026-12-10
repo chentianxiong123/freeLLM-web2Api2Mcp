@@ -169,7 +169,7 @@
   "send_selector": "",
   "message_list_selector": "[class*=\"markdown-body\" i]",
   "exclude_selectors": [],
-  "generating_selector": "",
+  "generating_selector": "button[aria-label=\"停止生成\"],button[aria-label*=\"停止\"],button[aria-label=\"Stop generating\"],button[aria-label*=\"Stop\"],[class*=\"stop-generat\" i]",
   "anchor_normalize": true,
   "answer_max_len": 6000,
   "fallback_stable_rounds": 4,
@@ -214,12 +214,12 @@
   "input_selector": "textarea",
   "pick_largest_input": false,
   "open_new_chat": true,
-  "new_chat_button_text": "新对话",
+  "new_chat_button_text": "发起新对话",
   "new_chat_shortcut": "",
   "send_selector": "",
-  "message_list_selector": "",
+  "message_list_selector": "[class*=\"content_msg-container\"]",
   "exclude_selectors": [],
-  "generating_selector": "",
+  "generating_selector": "[class*=\"Stop_container\"],[class*=\"Stop_mask\"],[class*=\"stop-container\" i],[class*=\"Stop_right\"]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
   "fallback_stable_rounds": 4,
@@ -229,8 +229,8 @@
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=点击登录",
-  "answer_selector": "",
-  "needs_verification": true,
-  "verification_note": "未实测：input_selector/conversation_id_pattern/answer 相关选择器均为推断，首次使用需登录后用 CDP 实测补全；深度思考、联网开关未接入 models（平台可能需要会员）。"
+  "answer_selector": "[class*=\"MarkdownTextV2_markdownTextV2\"]",
+  "needs_verification": false,
+  "verification_note": "2026-12-10 CDP 实测：输入 textarea、新对话=发起新对话、回答区 MarkdownTextV2_markdownTextV2（CSS Modules 前缀匹配）。思考区待开深度思考后补。"
  }
 }

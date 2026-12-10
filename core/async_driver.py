@@ -54,6 +54,9 @@ _OBSERVER_TICK_JS = r"""() => {
     const body = norm(document.body ? document.body.innerText : '');
     if (c.captchaTexts.some(t => body.includes(t))) return 'captcha';
   }
+  // msgSel 为空（平台未配 message_list_selector）时不查询：querySelectorAll("") 会抛
+  // SyntaxError。返回 false 让上层按「配置缺失」明确报错，而不是 JS 崩。
+  if (!c.msgSel) return false;
   const nodes = [...document.querySelectorAll(c.msgSel)];
   const lastNode = nodes[nodes.length - 1];
   let parts = [];
@@ -212,7 +215,9 @@ class AsyncWebDriver:
             return
         wait_ms = 0 if self.p.fast_mode else 2000
         try:
-            btn = self.page.get_by_text(self.p.new_chat_button_text, exact=True).first
+            # 商汤等平台按钮带图标/空格，exact=True 匹配不到（→ fallback 到空 shortcut，
+            #   新对话没开、读到旧回答）。改包含匹配，命中「发起新对话」即可。
+            btn = self.page.get_by_text(self.p.new_chat_button_text, exact=False).first
             if await btn.count() > 0:
                 await btn.click()
                 if wait_ms:
@@ -518,6 +523,12 @@ class AsyncWebDriver:
         if not sel:
             return ""
         loc = self.page.locator(sel)
+        # 流式回答：消息区(content_msg-container)先出文本、markdown 容器(MarkdownTextV2)
+        # 稍后挂上。这里短暂重试等它出现（最多 ~3s），避免判定完成后立即读 → SELECTOR_MISS。
+        try:
+            await loc.first.wait_for(state="attached", timeout=3000)
+        except Exception:  # noqa: BLE001 - 等不到就按配置缺失报错
+            pass
         if await loc.count() == 0:
             raise SelectorError(
                 f"结果区选择器配了却没命中: {sel!r}（平台 {self.p.key}）")
