@@ -14,7 +14,7 @@ import functools
 import json
 from collections.abc import Awaitable, Callable
 
-from core.driver import CaptchaError, LoginExpiredError, SelectorError
+from core.driver import CaptchaError, LoginExpiredError, SelectorError, SessionLostError
 from core.task_gate import TaskGateError
 
 
@@ -29,6 +29,7 @@ class MCPError(RuntimeError):
 #: 核心异常 → 稳定错误码。顺序无关（按类型匹配，子类也算命中）。
 ERROR_CODE_MAP: dict[type[BaseException], str] = {
     LoginExpiredError: "NOT_LOGGED_IN",
+    SessionLostError: "SESSION_LOST",
     CaptchaError: "CAPTCHA",
     SelectorError: "SELECTOR_MISS",
     TaskGateError: "GATE_BUSY",

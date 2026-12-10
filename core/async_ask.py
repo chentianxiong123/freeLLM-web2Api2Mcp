@@ -95,6 +95,13 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 else:
                     await _open_ready_async(page, provider)
                     await drv.new_chat()
+                # 会话失效检测：导航到旧会话后，若消息区没渲染出历史内容，
+                # 说明该 web 会话被用户删了/过期 —— 明确报错，不静默 new_chat 丢上下文
+                if (entry.get("url") or cid) and not await drv.session_alive():
+                    sessions.pool.delete(consumer)
+                    raise SessionLostError(
+                        f"token 绑定的上游会话已失效（被删/过期），已自动解绑。"
+                        f"请重新握手拿新 token。", code="SESSION_LOST")
 
                 # 提问前检查登录态：掉登录就明确报错，不静默等到超时
                 if not await drv.check_logged_in():

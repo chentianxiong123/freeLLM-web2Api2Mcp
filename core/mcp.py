@@ -252,7 +252,49 @@ async def list_web_llms(ctx: Context) -> str:
     return json.dumps(out, ensure_ascii=False, indent=2)
 
 
-def run_http(host: str = "127.0.0.1", port: int = 8789) -> None:
+@mcp.tool()
+@mcp_error_contract
+async def aiweb2mcp_unbind(ctx: Context, token: str = "") -> str:
+    """解绑（释放）一个 token：删掉它在会话池里的绑定。
+
+    什么时候用：
+      - 换上游 / 换模式 → 旧 token 不想要了，显式释放（避免 sessions.json 堆积）
+      - token 绑定的 web 会话被删了 / 失效了 → 重新握手前先把旧的清掉
+      - 不想再占用该上游会话了
+
+    解绑后再调 webchat(token) 会报 NOT_BOUND（需重新握手拿新 token）。
+
+    Args:
+        token: 要解绑的 token（握手拿到的那个）。空 token 报 NOT_BOUND。
+    """
+    if not token:
+        return NEED_TOKEN
+    from core.sessions import pool
+    removed = pool.delete(token)
+    if removed:
+        return json.dumps({"ok": True, "token": token,
+                           "message": "已解绑，该 token 不再占用上游会话"}, ensure_ascii=False)
+    return error_json("NOT_BOUND", "这个 token 没有绑定（可能已解绑/不存在），无需再解绑。")
+
+
+@mcp.tool()
+@mcp_error_contract
+async def aiweb2mcp_list_tokens(ctx: Context) -> str:
+    """列出当前所有已绑定的 token（会话池全量）。
+
+    用途：看哪些 token 还活着、各自绑了什么平台/模式，运维排查用。
+    """
+    from core.sessions import pool
+    items = []
+    for it in pool.list():
+        items.append({
+            "token": it.get("key", ""),
+            "platform": it.get("platform", ""),
+            "model": it.get("model", ""),
+            "cid": it.get("cid", ""),
+            "last_used": it.get("last_used", 0),
+        })
+    return json.dumps(items, ensure_ascii=False, indent=2)
     """以 Streamable HTTP 运行（跨机多下游、单 server 多下游）。"""
     import anyio
     import uvicorn

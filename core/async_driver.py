@@ -23,6 +23,7 @@ from core.driver import (
     FALLBACK_STABLE,
     LoginExpiredError,
     SelectorError,
+    SessionLostError,
     STABLE_ROUNDS,
     TYPING_DELAY,
     TYPING_MAX_LEN,
@@ -356,6 +357,26 @@ class AsyncWebDriver:
                 return m.group(1)
             await asyncio.sleep(0.5)
         return ""
+
+    async def session_alive(self) -> bool:
+        """已导航到某会话后，判断该会话是否还活着（消息区有历史内容）。
+
+        用于「token 绑定的会话被用户删了」检测：goto_session 不会报错/重定向
+        （平台对失效会话静默降级），唯一可靠信号是**消息区是否渲染出历史消息**。
+        被删会话 → 消息区空 → False。
+        """
+        if not self.p.message_list_selector:
+            return True  # 没配消息区选择器 → 无从判断，不拦（保持旧行为）
+        els = self.page.locator(self.p.message_list_selector)
+        n = await els.count()
+        if n == 0:
+            return False
+        # 有元素但全空 → 也判失效
+        for i in range(n):
+            txt = await els.nth(i).inner_text()
+            if txt and txt.strip():
+                return True
+        return False
 
     # -- 完成判定 ------------------------------------------------------
 
