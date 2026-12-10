@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import random
 import threading
 import time
@@ -138,11 +139,19 @@ class Pacer:
 # ---------------------------------------------------------------------------
 
 class BaseAdapter:
-    """平台适配器基类。
+    """平台归档适配器基类。
 
-    子类实现两个方法：
-      list_sessions(page)  → [{id, title, created_at, url, ...}]
-      fetch_session(page, sid) → 完整记录 dict
+    **统一契约（规范化）**：对外只暴露 `iter_sessions(page)` —— 流式产出
+    已完成的会话记录（每条一个 record dict）。归档主循环只认这一个生成器，
+    一边抓一边落盘（中断可续，checkpoint 友好）。
+
+    内部实现方式由平台自选（这是**平台细节**，不是对外的第二条路线）：
+      - DOM 路线：侧边栏收集会话 → 逐个点开 → 读页面已渲染的内容
+        （适合 API 加密的平台，如商汤）
+      - API 路线：列表 API + 详情 API（适合 API 明文的平台）
+
+    旧的 list_sessions / fetch_session 是内部两段式实现，可被子类复用或覆盖；
+    平台若更适合"点开才知道 id"（如商汤），直接实现 iter_sessions 即可。
     """
 
     platform = ""
@@ -155,7 +164,7 @@ class BaseAdapter:
         #: 节奏控制器（每个请求前都限速）；由归档任务注入
         self.pacer = pacer
         #: 平台标识（记录进 JSONL 的 platform 字段）。默认用类属性；
-        #: 同一适配器逻辑可服务多个同构平台（如 mock-a/mock-b 复用秘塔适配器）时
+        #: 同一适配器逻辑可服务多个同构平台（如 mock-a/mock-b 复用同一适配器）时
         #: 在注册时传 platform 覆盖。
         if platform is not None:
             self.platform = platform
@@ -172,6 +181,16 @@ class BaseAdapter:
 
     async def fetch_session(self, page, sid: str) -> dict:
         raise NotImplementedError
+
+    async def iter_sessions(self, page):
+        """默认实现：两段式（列表 → 逐个详情）组合成流。
+
+        平台若只能"点开才知道 id"（DOM 路线），直接覆盖本方法。
+        """
+        sessions = await self.list_sessions(page)
+        for s in sessions:
+            await self._pace("session")
+            yield await self.fetch_session(page, s["id"])
 
 
 class MetasoAdapter(BaseAdapter):
@@ -326,9 +345,186 @@ class MetasoAdapter(BaseAdapter):
         }
 
 
+
+
+class SenseTimeAdapter(BaseAdapter):
+    """商汤（sensetime / SenseNova Chat）DOM 版归档适配器。
+
+    商汤 API 双向加密（__data__ AES），无法走 API 路线 → 改 DOM。
+    对外仍模拟标准契约（list_sessions + fetch_session，默认 iter_sessions 组合），
+    主循环不感知"它是 DOM 路线"。
+
+    内部机制（实测见 /tmp/probe_st_*.py）：
+      - 会话列表：侧边栏 .chat-history-item 虚拟滚动，无稳定 id
+      - 会话 id：点击某条触发的 GET session/info?session_id={uuid}（明文）
+      - 会话内容：content_msg-container（有 MarkdownText = assistant，无 = user）
+    """
+
+    platform = "sensetime"
+    supported = True
+    chat_url = "https://chat.sensetime.com/"
+    _HIST_ITEM = '[class*="chat-history-item"]'
+    _MD = '[class*="MarkdownText"]'
+    _SID_RE = re.compile(r"session_id=([0-9a-f-]{20,})")
+
+    def __init__(self, pacer=None, platform: str | None = None, chat_url: str | None = None):
+        super().__init__(pacer, platform, chat_url)
+        self._seen: set[str] = set()
+
+    async def _ensure_side_open(self, page) -> None:
+        for _ in range(2):
+            items = page.locator(self._HIST_ITEM)
+            if await items.count() > 0:
+                return
+            for sel in ('button[aria-label*="展开侧边栏"]', '[class*="sidebar"][class*="toggle"]'):
+                try:
+                    b = page.locator(sel).first
+                    if await b.count() > 0:
+                        await b.click()
+                        break
+                except Exception:
+                    continue
+            await page.wait_for_timeout(1200)
+
+    async def _open_session_by_index(self, page, idx: int) -> str:
+        """点第 idx 条 → 拦截 session/info URL 返回 session id（未命中给 ''）。"""
+        sid_box: list[str] = []
+
+        async def on_resp(resp):
+            try:
+                m = self._SID_RE.search(resp.url)
+                if m:
+                    sid_box.append(m.group(1))
+            except Exception:
+                pass
+
+        page.on("response", on_resp)
+        try:
+            items = page.locator(self._HIST_ITEM)
+            await items.nth(idx).click()
+            await page.wait_for_timeout(2500)
+        finally:
+            page.remove_listener("response", on_resp)
+        return sid_box[0] if sid_box else ""
+
+    async def _read_messages(self, page) -> list[dict]:
+        raw = await page.evaluate(r"""() => {
+          const out = [];
+          // user 消息：PopUser_question-text
+          document.querySelectorAll('[class*="PopUser_question-text"]').forEach((c) => {
+            const text = ((c.innerText || '') + '').trim();
+            if (text) out.push({role: 'user', text: text.slice(0, 8000)});
+          });
+          // assistant 消息：content_msg-container（有 MarkdownText）
+          document.querySelectorAll('[class*="content_msg-container"]').forEach((c) => {
+            const isMd = !!c.querySelector('[class*="MarkdownText"]');
+            if (!isMd) return;
+            const text = ((c.innerText || '') + '').trim();
+            if (text) out.push({role: 'assistant', text: text.slice(0, 8000)});
+          });
+          return out;
+        }""")
+        msgs: list[dict] = []
+        for m in raw:
+            role, text = m.get("role"), m.get("text") or ""
+            if role == "assistant":
+                msgs.append({"role": "assistant", "content": text,
+                             "thinking": [""], "sources": [], "ts": None})
+            elif text:
+                msgs.append({"role": "user", "content": text, "ts": None})
+        return msgs
+
+    async def list_sessions(self, page) -> list[dict]:
+        """扫侧边栏虚拟滚动，收集去重后的会话（{id, title, created_at}）。"""
+        await self._ensure_side_open(page)
+        sessions: list[dict] = []
+        seen: set[str] = set()
+        stable_rounds = 0
+        max_rounds = 25
+        while stable_rounds < 5 and max_rounds > 0:
+            titles = await page.evaluate(r"""() => {
+              const out = [];
+              document.querySelectorAll('[class*="chat-history-item"]').forEach(el => {
+                const t = el.querySelector('[class*="chat-history-item-content"]');
+                out.push(t ? t.innerText.trim() : '');
+              });
+              return out;
+            }""")
+            new_found = 0
+            for t in titles:
+                if not t or t in seen:
+                    continue
+                seen.add(t)
+                new_found += 1
+                sessions.append({"id": self._hash_sid(t), "title": t,
+                                 "created_at": None, "mode": ""})
+            scrolled = await page.evaluate(r"""() => {
+              let deepest = null, maxTop = -1;
+              for (const el of document.querySelectorAll('*')) {
+                const r = el.getBoundingClientRect();
+                if (r.top > maxTop && r.top < 120) { maxTop = r.top; deepest = el; }
+              }
+              if (deepest && deepest.scrollHeight > deepest.clientHeight) {
+                const before = deepest.scrollTop;
+                deepest.scrollTop = deepest.scrollHeight;
+                return deepest.scrollTop - before;
+              }
+              window.scrollBy(0, 2000);
+              return -1;
+            }""")
+            if new_found == 0:
+                stable_rounds += 1
+            else:
+                stable_rounds = 0
+            if scrolled in (0, -1):
+                stable_rounds += 1
+            max_rounds -= 1
+            await page.wait_for_timeout(800)
+        self._seen = seen | self._seen
+        return sessions
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """按 sid（title 哈希）定位会话并读 DOM。"""
+        await self._ensure_side_open(page)
+        titles = await page.evaluate(r"""() => {
+          const out = [];
+          document.querySelectorAll('[class*="chat-history-item"]').forEach(el => {
+            const t = el.querySelector('[class*="chat-history-item-content"]');
+            out.push(t ? t.innerText.trim() : '');
+          });
+          return out;
+        }""")
+        idx = next((i for i, t in enumerate(titles) if self._hash_sid(t) == sid), None)
+        if idx is None:
+            raise RuntimeError(f"商汤会话 {sid[:12]} 未在侧边栏找到")
+        await self._open_session_by_index(page, idx)
+        msgs = await self._read_messages(page)
+        if not msgs:
+            raise RuntimeError(f"商汤会话 {sid[:12]} 无消息（DOM）")
+        return {
+            "schema_version": SCHEMA_VERSION, "platform": self.platform,
+            "session_id": sid, "title": titles[idx], "url": self.chat_url,
+            "created_at": None, "updated_at": None, "mode": "", "model": "",
+            "messages": msgs,
+            "extraction": {"source": "dom", "strategy": "sidebar_click_intercept",
+                           "complete": len(msgs) > 0, "message_count": len(msgs),
+                           "source_count": 0},
+            "capture_errors": [],
+        }
+
+    @staticmethod
+    def _hash_sid(title: str) -> str:
+        import hashlib
+        return hashlib.sha1(title.encode("utf-8")).hexdigest()[:16]
+
+
+
 _ADAPTERS: dict[str, BaseAdapter] = {
     "metaso": MetasoAdapter(),
+    "sensetime": SenseTimeAdapter(),
 }
+
+# 商汤 DOM 版适配器（API 加密，改走 DOM 路线）
 
 
 def register_mock_adapters(platforms: dict[str, str]) -> None:
@@ -611,35 +807,32 @@ async def _run_job_locked(job: ArchiveJob, hub) -> None:
         # 闸门已保证归档与提问不同时跑，这里只需隔离页面本身。
         provider = get_provider(job.platform)
         page = await hub.ensure_aux_page(f"archive:{job.platform}", provider.url)
-        job.stage = "list_sessions"
-        sessions = await adapter.list_sessions(page)
-        job.total = len(sessions)
-        todo = [s for s in sessions if s["id"] not in state.get("archived", {})]
-        if job.limit:
-            todo = todo[:job.limit]
 
-        for s in todo:
-            job.current = s["id"]
-            job.stage = "fetch_session"
-            await pacer.wait("session")
-            job.stage = "fetch_session(api)"
+        # 统一契约：消费适配器迭代器（流式），一边抓一边落盘（中断可续）
+        gen = adapter.iter_sessions(page)
+        job.stage = "iter_sessions"
+        for rec in gen:
+            sid = rec.get("session_id", "")
+            if not sid or sid in state.get("archived", {}):
+                continue  # 增量去重：已归档的跳过
+            job.total += 1
+            job.current = sid
             try:
-                rec = await adapter.fetch_session(page, s["id"])
+                append_record(job.platform, rec)
+                state.setdefault("archived", {})[sid] = {
+                    "archived_at": time.time(), "title": (rec.get("title") or "")[:80]}
+                state.get("failures", {}).pop(sid, None)
+                _save_state(job.platform, state)
+                job.done += 1
             except Exception as e:  # noqa: BLE001 - 单会话失败不中断整体，显式记录
                 job.failed += 1
-                state.setdefault("failures", {})[s["id"]] = {
+                state.setdefault("failures", {})[sid] = {
                     "error": f"{type(e).__name__}: {e}", "ts": time.time()}
                 _save_state(job.platform, state)
-                _log_error(job.platform, f"会话 {s['id']} 归档失败: {e}")
-                continue
-            append_record(job.platform, rec)
-            state.setdefault("archived", {})[s["id"]] = {
-                "archived_at": time.time(), "title": rec.get("title", "")[:80]}
-            state.get("failures", {}).pop(s["id"], None)
-            _save_state(job.platform, state)
-            job.done += 1
+                _log_error(job.platform, f"会话 {sid} 归档失败: {e}")
             job.pacer = pacer.stats()
-        job.skipped = len(sessions) - len(todo)
+            if job.limit and job.done >= job.limit:
+                break
         job.status = "done"
     except Exception as e:  # noqa: BLE001 - 整体失败：显式记状态与原因
         job.status = "failed"
