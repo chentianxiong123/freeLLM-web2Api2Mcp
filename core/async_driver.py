@@ -22,7 +22,6 @@ from core.driver import (
     CAPTCHA_WAIT,
     CaptchaError,
     FALLBACK_STABLE,
-    LoginExpiredError,
     SelectorError,
     SessionLostError,
     STABLE_ROUNDS,

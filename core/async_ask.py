@@ -14,7 +14,7 @@ import time
 
 from core import sessions, sysapi
 from core import tasks
-from core.async_driver import LoginExpiredError, SessionLostError
+from core.driver import LoginExpiredError, SessionLostError
 from core.drivers import get_driver
 from core.config import get_headless, get_interval, get_provider
 from core.hub import BrowserHub

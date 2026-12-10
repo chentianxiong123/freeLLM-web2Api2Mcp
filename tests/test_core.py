@@ -7,7 +7,7 @@ import os
 import pytest
 
 from core.config import load_providers, get_browser, get_provider
-from core.driver import WebDriver
+from core.async_driver import AsyncWebDriver
 
 
 def test_enabled_switch(tmp_path, monkeypatch):
@@ -114,19 +114,19 @@ def test_cid_regex(key, url, expect):
 
 
 def test_extract_answer():
-    d = WebDriver(None, load_providers()["doubao"])
+    d = AsyncWebDriver(None, load_providers()["doubao"])
     ans = d._extract_answer("帮我看看天气 今天晴朗 适合出行", "帮我看看天气")
     assert ans == "今天晴朗 适合出行"
 
 
 def test_extract_answer_missing_prompt():
     """提问已被清出列表时，返回整段文本。"""
-    d = WebDriver(None, load_providers()["doubao"])
+    d = AsyncWebDriver(None, load_providers()["doubao"])
     assert d._extract_answer("只有回答", "不存在的提问") == "只有回答"
 
 
 def test_normalize():
-    d = WebDriver(None, load_providers()["doubao"])
+    d = AsyncWebDriver(None, load_providers()["doubao"])
     assert d._normalize("a  b\nc") == "a b c"
 
 
