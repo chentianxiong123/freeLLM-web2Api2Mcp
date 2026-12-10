@@ -58,8 +58,6 @@ aiweb2mcp：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/�
 不做「上游挂了自动换一个」——换上游等于丢上下文。
 
 ## 注意事项
-- 上游有速率风控：同平台串行（自动排队），不要并发刷同一平台。
-- 上游弹验证码会弹系统通知叫人工处理，不要重试。
 - 秘塔是搜索型：适合事实/资料类问题，不适合写代码/创作。
 """
 
@@ -119,12 +117,19 @@ async def aiweb2mcp_handshake(
 
     # 校验模式：该平台真的支持这个模式吗
     p = providers[platform]
-    models = list((p.models or {}).get("list") or [])
+    mcfg = p.models or {}
+    models = list(mcfg.get("list") or [])
+    maintained = list(mcfg.get("maintained") or models)
     if model and models and model not in models:
         return (
             f"错误：平台 `{platform}` 不支持模式 `{model}`。"
             f"可用模式：{', '.join(models) or '（无）'}"
         )
+    # 未维护的模式：列出但不可执行（不静默跑偏）
+    if model and model in models and model not in maintained:
+        return error_json("NOT_MAINTAINED",
+                         f"模式「{model}」未维护（平台 {p.name or platform}）。"
+                         f"可用模式：{', '.join(maintained) or '（无）'}")
     if not model:
         model = (p.models or {}).get("default", "")
 
@@ -159,13 +164,15 @@ def _client_name(ctx: Context | None) -> str:
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
+async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
     """向选定好的上游 AI 提问（复用同一个 token 以延续上下文）。
 
     Args:
         prompt: 提问内容。
         token: 握手时拿到的专属 token。**每轮都传同一个值** —— 不要每轮
             都重新握手拿新 token，那会丢掉整个对话历史。
+        options: 本轮的选项开关（可选），形如 `联网=开,深度思考=关`。
+            不传 = 用平台默认。未维护的选项会明确报错。
 
     Returns:
         模型回答文本。
@@ -182,20 +189,24 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
             "NOT_BOUND",
             "这个 token 没有绑定上游。请调用 "
             "`aiweb2mcp_handshake(platform=\"<key>\", model=\"\")` 重新握手拿新 token。")
+    # 解析 options：`联网=开,深度思考=关` → {联网: 开, 深度思考: 关}
+    opts = _parse_options(platform, options)
+    if isinstance(opts, str):
+        return opts  # 未维护/非法 → 错误 JSON
     # 绑定的上游冷却中：明确提示，不硬闯（等它恢复）
     if scheduler.cooldown.is_cooling(platform):
         remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
         return error_json("PLATFORM_COOLDOWN",
                           f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
 
-    r = await ask_llm_async(platform, prompt, consumer=token, model=model,
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model, options=opts,
                             timeout=get_timeout())
     return r["answer"]
 
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
+async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
     """同 webchat，但**结构化返回**：答案 + 会话标识。
 
     主功能只抓答案正文（思考区/搜索结果嗅探已移出主功能，归档功能另做），
@@ -214,11 +225,14 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
     platform, model = pool.binding(token)
     if not platform:
         return error_json("NOT_BOUND", "token 没有绑定，请重新握手")
+    opts = _parse_options(platform, options)
+    if isinstance(opts, str):
+        return opts
     if scheduler.cooldown.is_cooling(platform):
         remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
         return error_json("PLATFORM_COOLDOWN", f"上游冷却中，剩约{int(remain)}秒")
 
-    r = await ask_llm_async(platform, prompt, consumer=token, model=model,
+    r = await ask_llm_async(platform, prompt, consumer=token, model=model, options=opts,
                             timeout=get_timeout())
     return json.dumps({
         "answer": r["answer"],
@@ -231,9 +245,11 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
 @mcp.tool()
 @mcp_error_contract
 async def list_web_llms(ctx: Context) -> str:
-    """列出**已启用**的上游（平台 + 极简说明 + 支持的模式）。
+    """列出**已启用**的上游（平台 + 模型 + 选项），**全部列出**含未维护占位。
 
-    握手前先调这个，看有哪些上游可选。停用的平台不出现。
+    维护状态用 maintained_* 数组标（`list` 里但没有 = 未维护，选中会报错）。
+    这样下游不会误以为漏了模型，也不会静默跑偏到未维护项上。
+    停用的平台不出现。
     """
     from core.hub import enabled_platforms
 
@@ -242,14 +258,59 @@ async def list_web_llms(ctx: Context) -> str:
     for k in enabled_platforms():
         p = providers[k]
         m = p.models or {}
+        model_list = list(m.get("list") or [])
+        # maintained 缺省 = 全维护（兼容秘塔等未声明的）
+        maintained_models = list(m.get("maintained") or model_list)
+        opt_cfg = p.options or {}
+        # options 输出：[{name, maintained}] 让下游知道每个开关能不能用
+        options = [
+            {"name": name, "maintained": bool(o.get("maintained"))}
+            for name, o in opt_cfg.items()
+        ]
         out.append({
             "key": k,
             "name": p.name or k,
             "desc": p.desc,
-            "models": list(m.get("list") or []),
+            "models": model_list,
             "default_model": m.get("default", ""),
+            "maintained_models": maintained_models,
+            "options": options,
         })
     return json.dumps(out, ensure_ascii=False, indent=2)
+
+def _parse_options(platform: str, raw: str) -> dict | str:
+    """解析 webchat 的 options 参数 → {选项名: 目标值}。
+
+    校验：选项存在、值在 list 里、且维护（maintained）。未维护/非法返回错误 JSON 串。
+    """
+    if not raw.strip():
+        return {}
+    providers = load_providers()
+    p = providers.get(platform)
+    opt_cfg = (p.options if p else {}) or {}
+    out = {}
+    for seg in raw.split(","):
+        seg = seg.strip()
+        if not seg or "=" not in seg:
+            return error_json("BAD_OPTIONS", f"选项格式错：`{seg}`（应为 `名称=值`）")
+        name, val = seg.split("=", 1)
+        name, val = name.strip(), val.strip()
+        cfg = opt_cfg.get(name)
+        if not cfg:
+            return error_json("BAD_OPTIONS", f"平台 `{platform}` 没有选项 `{name}`")
+        valid = cfg.get("list") or []
+        if val not in valid:
+            return error_json("BAD_OPTIONS",
+                              f"选项 `{name}` 的值 `{val}` 非法（可选：{'/'.join(valid)}）")
+        maintained = cfg.get("maintained")
+        if maintained is None:
+            maintained = valid  # 未声明 maintained = 全维护；空列表 = 全未维护
+        if val not in maintained:
+            return error_json("NOT_MAINTAINED",
+                              f"选项「{name}」的「{val}」未维护（平台 {p.name or platform}）")
+        out[name] = val
+    return out
+
 
 
 @mcp.tool()

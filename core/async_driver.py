@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 import re
 import time
@@ -319,6 +320,15 @@ class AsyncWebDriver:
                 await self.page.wait_for_timeout(600)
         except Exception:  # noqa: BLE001 - 模式切换失败不阻塞提问
             pass
+
+    async def set_options(self, options: dict | None) -> None:
+        """切换平台选项开关（默认空实现：无选项的平台直接跳过）。
+
+        选项 = 叠加在模型上的开关/范围（秘塔搜索范围、商汤深度思考/联网）。
+        options: {选项名: 目标值}。不传/空 = 用页面默认（不切换）。
+        """
+        if not options:
+            return
 
     async def send(self, text: str) -> None:
         box = await self.pick_input()
@@ -853,9 +863,90 @@ class SenseTimeDriver(AsyncWebDriver):
     #: 不靠侧边栏读标题（要等 ~6s 加载），直接用提问文本当会话标识。
     _first_prompt: str = ""
 
+    async def set_model(self, model: str | None) -> None:
+        """商汤模型切换：**两步**（点开下拉 → 选模型项），不是 tab 单步。
+
+        商汤模型在顶部下拉（SenseNova-V6.5-Pro），通用 set_model 只点一次
+        定位不到（下拉没开）。这里先点开 models.selector，再点 item_selector 项。
+        """
+        if not model:
+            return
+        mcfg = self.p.models or {}
+        if not mcfg:
+            return
+        try:
+            # 已是目标模型就跳过：点开下拉会干扰当前会话（商汤切换模型会重置会话视图）
+            cur = self.page.locator('[class*="ModelSelector_text__"]').first
+            if await cur.count() > 0 and model in (await cur.inner_text()):
+                return
+            # ① 点开下拉
+            drop = self.page.locator(mcfg.get("selector", "")).first
+            if await drop.count() == 0:
+                return
+            await drop.click()
+            await self.page.wait_for_timeout(400)
+            # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
+            item_sel = mcfg.get("item_selector", "")
+            if not item_sel:
+                return
+            item = self.page.locator(f"{item_sel}:has-text('{model}')").first
+            if await item.count() > 0:
+                await item.click()
+                await self.page.wait_for_timeout(600)
+        except Exception:  # noqa: BLE001 - 切换失败不阻塞提问
+            pass
+
+    async def set_options(self, options: dict | None) -> None:
+        """商汤选项开关（深度思考/联网）：点 `[class*='chatTypeSelector']` 对应项。
+
+        选项是页面级 toggle，不是会话级。默认状态 = 页面默认（关），
+        options 传空就跳过（用默认）。未维护的选项（视频理解）已在 mcp 层报错，到不了这里。
+        """
+        if not options:
+            return
+        opt_cfg = self.p.options or {}
+        for name, val in options.items():
+            if str(val) != "开":
+                continue  # 商汤页面默认是「关」，目标「关」无需动作
+            cfg = opt_cfg.get(name) or {}
+            sel = cfg.get("selector") or ""
+            if not sel:
+                continue  # 未维护/无 selector（视频理解）→ 跳过
+            try:
+                loc = self.page.locator(sel).first
+                if await loc.count() == 0:
+                    continue
+                await loc.click()  # 默认关 → 点一次 = 开
+                await self.page.wait_for_timeout(400)
+                # 商汤「联网」点击会弹出说明浮层（ant-popover-open），
+                # 不关会挡住后续交互（续接点侧边栏被浮层挡 → 超时）。Esc 关闭。
+                try:
+                    await self.page.keyboard.press("Escape")
+                    await self.page.wait_for_timeout(200)
+                except Exception:  # noqa: BLE001
+                    pass
+            except Exception:  # noqa: BLE001 - 选项切换失败不阻塞提问
+                pass
+
     async def new_chat(self) -> None:
         await super().new_chat()
         self._first_prompt = ""
+        # 商汤新会话是异步清空消息区：等它清空（旧消息消失），
+        # 否则偶发下 wait_answer 读到旧会话内容 → 返回旧回答。
+        await self._wait_new_chat_empty()
+
+    async def _wait_new_chat_empty(self, timeout: float = 10.0) -> None:
+        """等新会话消息区清空（商汤 new_chat 后旧消息异步移除）。"""
+        sel = self.p.message_list_selector or "[class*=\"content_msg-container\"]"
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            n = await self.page.locator(sel).count()
+            # 消息区项数 <= 1（只剩占位/空）视为新会话
+            if n <= 1:
+                txt = await self.page.evaluate(f"() => {{ const e=document.querySelector({json.dumps(sel)}); return e? (e.innerText||'').trim():''; }}")
+                if not txt:
+                    return
+            await asyncio.sleep(0.5)
 
     async def send(self, prompt: str) -> None:
         if not self._first_prompt:

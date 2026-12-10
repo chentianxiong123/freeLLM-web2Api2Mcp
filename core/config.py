@@ -63,6 +63,7 @@ class Provider:
     logged_out_selector: str = ""
     answer_selector: str = ""
     models: dict = field(default_factory=dict)  # 模型/模式列表+切换（如秘塔 简洁/深入）
+    options: dict = field(default_factory=dict)  # 叠加在模型上的开关/范围（如商汤 深度思考/联网）
     # -- 思考区 / 引用来源（对齐 OpenAI 协议的 reasoning + 检索注入）--
     # 思考区：容器选择器（折叠+展开都算）；toggle 空=不需展开（默认展开）
     thinking_selector: str = ""

@@ -235,6 +235,64 @@
   "logged_out_selector": "text=点击登录",
   "answer_selector": "[class*=\"MarkdownTextV2_markdownTextV2\"]",
   "needs_verification": false,
-  "verification_note": "2026-12-10 CDP 实测：输入 textarea、新对话=发起新对话、回答区 MarkdownTextV2_markdownTextV2（CSS Modules 前缀匹配）。generating_selector=[class*=Stop_container]（事件驱动，生成中 visible / 生成完 hidden）。user=PopUser_question-text / assistant=content_msg-container。"
+  "verification_note": "2026-12-10 CDP 实测：输入 textarea、新对话=发起新对话、回答区 MarkdownTextV2_markdownTextV2（CSS Modules 前缀匹配）。generating_selector=[class*=Stop_container]（事件驱动，生成中 visible / 生成完 hidden）。user=PopUser_question-text / assistant=content_msg-container。",
+  "models": {
+   "list": [
+    "SenseNova-V6.5-Pro",
+    "SenseNova-V6.5-Video-Beta"
+   ],
+   "default": "SenseNova-V6.5-Pro",
+   "maintained": [
+    "SenseNova-V6.5-Pro"
+   ],
+   "selector": "[class*='ModelSelector_container']",
+   "item_selector": "[class*='ModelSelector_item__']",
+   "meta": {
+    "SenseNova-V6.5-Pro": {
+     "desc": "多模态智能交互，默认档"
+    },
+    "SenseNova-V6.5-Video-Beta": {
+     "desc": "视频理解（视觉模型），未维护"
+    }
+   }
+  },
+  "options": {
+   "深度思考": {
+    "type": "toggle",
+    "list": [
+     "开",
+     "关"
+    ],
+    "default": "关",
+    "maintained": [
+     "开",
+     "关"
+    ],
+    "selector": "[class*='chatTypeSelector' i]:has-text('深度思考')"
+   },
+   "联网": {
+    "type": "toggle",
+    "list": [
+     "开",
+     "关"
+    ],
+    "default": "关",
+    "maintained": [
+     "开",
+     "关"
+    ],
+    "selector": "[class*='chatTypeSelector' i]:has-text('联网')"
+   },
+   "视频理解": {
+    "type": "toggle",
+    "list": [
+     "开",
+     "关"
+    ],
+    "default": "关",
+    "maintained": [],
+    "selector": ""
+   }
+  }
  }
 }

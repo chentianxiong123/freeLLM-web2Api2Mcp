@@ -56,7 +56,7 @@ async def _open_ready_async(page, provider) -> None:
             pass
 
 
-async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", timeout: float = 90.0) -> dict:
+async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", options: dict | None = None, timeout: float = 90.0) -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
     consumer 为下游身份（token），绑定持久会话：一个 token = 一个上游会话。
@@ -110,6 +110,10 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                         f"请在管理台重新登录后再试")
 
                 await drv.set_model(model)
+                # 选项只在新会话应用（页面默认「关」，点了就是会话初始态）；
+                # 续接时不碰开关，避免重置会话状态。
+                is_new = not entry.get("url") and not cid
+                await drv.set_options(options if is_new else None)
                 # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
                 await drv.send(prompt)
                 answer = await drv.wait_answer(prompt, timeout=timeout)
