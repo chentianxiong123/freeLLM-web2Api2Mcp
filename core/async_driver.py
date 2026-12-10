@@ -149,14 +149,41 @@ _WAIT_PROMISE_JS = r"""([timeoutMs, tickSrc, needStable]) => new Promise((resolv
 #   ② 后台 tab 的输入事件会被挂起（实测轨迹段从 0.2s 拖到 12.6s）
 # 所以：模拟点击必须**全局串行**，且期间把目标页 bring_to_front。
 # 只锁「拟人点击」这一小段（~0.3s），其余（等回答/打字/抓思考区）照常并发。
-_input_lock: asyncio.Lock | None = None
+class _ReentrantLock:
+    """可重入 asyncio 锁：同一 task 内多次进入不互斥（send 外层包锁 +
+    _human_click 内层也锁，不嵌套死锁）。跨 task 真互斥——秘塔/商汤
+    并发时，浏览器级输入（CDP 鼠标/键盘）全局串行，防互相覆盖坐标。"""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._owner = None
+        self._count = 0
+
+    async def __aenter__(self) -> "_ReentrantLock":
+        if self._owner is asyncio.current_task():
+            self._count += 1
+            return self
+        await self._lock.acquire()
+        self._owner = asyncio.current_task()
+        self._count = 1
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        if self._owner is asyncio.current_task():
+            self._count -= 1
+            if self._count == 0:
+                self._owner = None
+                self._lock.release()
 
 
-def _input_guard() -> asyncio.Lock:
-    """惰性创建 input 锁（避免 import 时绑定到别的 event loop）。"""
+_input_lock: _ReentrantLock | None = None
+
+
+def _input_guard() -> _ReentrantLock:
+    """惰性创建可重入 input 锁（避免 import 时绑定到别的 event loop）。"""
     global _input_lock
     if _input_lock is None:
-        _input_lock = asyncio.Lock()
+        _input_lock = _ReentrantLock()
     return _input_lock
 
 
@@ -316,7 +343,9 @@ class AsyncWebDriver:
         try:
             tab = self.page.locator(selector).first
             if await tab.count():
-                await tab.click()
+                # 浏览器级点击 → 全局串行（跨平台并发不打架）
+                async with _input_guard():
+                    await tab.click()
                 await self.page.wait_for_timeout(600)
         except Exception:  # noqa: BLE001 - 模式切换失败不阻塞提问
             pass
@@ -339,6 +368,12 @@ class AsyncWebDriver:
             await box.wait_for(state="enabled", timeout=10000)
         except Exception:  # noqa: BLE001 - 不可见也尝试点击（回退）
             pass
+        # 整个输入序列（点击输入框/打字/按发送）都是浏览器级输入 → 全局串行。
+        # 可重入锁：_human_click 内部还会再进锁（不嵌套死锁）。
+        async with _input_guard():
+            await self._send_locked(text, box)
+
+    async def _send_locked(self, text: str, box) -> None:
         if self.p.fast_mode:
             # 后台 tab 输入事件会被挂起 → 仍需 bring_to_front（窗口已在屏幕外，无感）
             await self.page.bring_to_front()
@@ -395,16 +430,20 @@ class AsyncWebDriver:
         """
         if not self.p.message_list_selector:
             return True  # 没配消息区选择器 → 无从判断，不拦（保持旧行为）
-        els = self.page.locator(self.p.message_list_selector)
-        n = await els.count()
-        if n == 0:
-            return False
-        # 有元素但全空 → 也判失效
-        for i in range(n):
-            txt = await els.nth(i).inner_text()
-            if txt and txt.strip():
-                return True
-        return False
+        # 消息区渲染是异步的（并发/跨平台时更慢），**不能立即判空**——
+        # 立即查会偶发误判「会话失效」（实际只是渲染没完）。事件驱动等多渲染。
+        deadline = time.monotonic() + 4.0
+        while True:
+            els = self.page.locator(self.p.message_list_selector)
+            n = await els.count()
+            if n > 0:
+                for i in range(n):
+                    txt = await els.nth(i).inner_text()
+                    if txt and txt.strip():
+                        return True
+            if time.monotonic() >= deadline:
+                return False  # 等多久了仍空 → 真失效
+            await asyncio.sleep(0.5)
 
     # -- 完成判定 ------------------------------------------------------
 
@@ -883,15 +922,17 @@ class SenseTimeDriver(AsyncWebDriver):
             drop = self.page.locator(mcfg.get("selector", "")).first
             if await drop.count() == 0:
                 return
-            await drop.click()
-            await self.page.wait_for_timeout(400)
-            # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
-            item_sel = mcfg.get("item_selector", "")
-            if not item_sel:
-                return
-            item = self.page.locator(f"{item_sel}:has-text('{model}')").first
-            if await item.count() > 0:
-                await item.click()
+            # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
+            async with _input_guard():
+                await drop.click()
+                await self.page.wait_for_timeout(400)
+                # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
+                item_sel = mcfg.get("item_selector", "")
+                if not item_sel:
+                    return
+                item = self.page.locator(f"{item_sel}:has-text('{model}')").first
+                if await item.count() > 0:
+                    await item.click()
                 await self.page.wait_for_timeout(600)
         except Exception:  # noqa: BLE001 - 切换失败不阻塞提问
             pass
@@ -916,7 +957,8 @@ class SenseTimeDriver(AsyncWebDriver):
                 loc = self.page.locator(sel).first
                 if await loc.count() == 0:
                     continue
-                await loc.click()  # 默认关 → 点一次 = 开
+                async with _input_guard():
+                    await loc.click()  # 默认关 → 点一次 = 开
                 await self.page.wait_for_timeout(400)
                 # 商汤「联网」点击会弹出说明浮层（ant-popover-open），
                 # 不关会挡住后续交互（续接点侧边栏被浮层挡 → 超时）。Esc 关闭。
