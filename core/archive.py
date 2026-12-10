@@ -307,7 +307,12 @@ class SenseTimeAdapter(BaseAdapter):
         try:
             items = page.locator(self._HIST_ITEM)
             await items.nth(idx).click()
-            await page.wait_for_timeout(2500)
+            # 事件驱动：等 Stop 消失（生成中 → 生成完），替代固定 sleep
+            stop_sel = '[class*="Stop_container"], [class*="Stop_mask"], [class*="Stop_right"]'
+            try:
+                await page.wait_for_selector(stop_sel, state='hidden', timeout=30000)
+            except Exception:
+                pass  # Stop 没出现过（会话不在生成）→ 直接读
         finally:
             page.remove_listener("response", on_resp)
         return sid_box[0] if sid_box else ""
