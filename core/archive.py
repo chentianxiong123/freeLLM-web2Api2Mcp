@@ -313,9 +313,32 @@ class SenseTimeAdapter(BaseAdapter):
                 await page.wait_for_selector(stop_sel, state='hidden', timeout=30000)
             except Exception:
                 pass  # Stop 没出现过（会话不在生成）→ 直接读
+            # 关键：Stop 隐藏**不代表消息区已渲染**（会话切换是异步的）。
+            # 若不等渲染直接 _read_messages，会读到空 → 误报「无消息」。
+            await self._wait_messages_rendered(page)
         finally:
             page.remove_listener("response", on_resp)
         return sid_box[0] if sid_box else ""
+
+    async def _wait_messages_rendered(self, page, timeout: float = 30.0) -> None:
+        """点会话后等消息区渲染出内容（事件驱动，不靠 Stop/固定 sleep）。
+
+        商汤点侧边栏会话是异步切换：Stop 隐藏（或从未出现）后消息区还要时间
+        渲染历史消息。不等就 _read_messages 会拿空 → 误报「无消息（DOM）」。
+        """
+        sel = '[class*="content_msg-container"], [class*="PopUser_question-text"]'
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            n = await page.evaluate(f"""() => {{
+                let c = 0;
+                document.querySelectorAll({json.dumps(sel)}).forEach(e => {{
+                    if ((e.innerText || '').trim()) c++;
+                }});
+                return c;
+            }}""")
+            if n > 0:
+                return
+            await asyncio.sleep(0.5)
 
     async def _read_messages(self, page) -> list[dict]:
         raw = await page.evaluate(r"""() => {

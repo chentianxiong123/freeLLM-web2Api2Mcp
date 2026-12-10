@@ -14,7 +14,7 @@ import time
 
 from core import sessions, sysapi
 from core import tasks
-from core.async_driver import LoginExpiredError
+from core.async_driver import LoginExpiredError, SessionLostError
 from core.drivers import get_driver
 from core.config import get_headless, get_interval, get_provider
 from core.hub import BrowserHub
@@ -101,7 +101,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                     sessions.pool.delete(consumer)
                     raise SessionLostError(
                         f"token 绑定的上游会话已失效（被删/过期），已自动解绑。"
-                        f"请重新握手拿新 token。", code="SESSION_LOST")
+                        f"请重新握手拿新 token。")
 
                 # 提问前检查登录态：掉登录就明确报错，不静默等到超时
                 if not await drv.check_logged_in():

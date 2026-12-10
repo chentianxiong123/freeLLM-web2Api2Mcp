@@ -816,7 +816,7 @@ class SenseTimeDriver(AsyncWebDriver):
         if not await self._click_title(cid):
             raise SessionLostError(
                 f"商汤侧边栏找不到会话「{cid[:30]}」——可能被删了/被滚出视野，"
-                f"请重新握手。", code="SESSION_LOST")
+                f"请重新握手。")
         await self._wait_history_rendered()
 
     async def _current_title(self) -> str:
