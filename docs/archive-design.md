@@ -23,17 +23,20 @@
 
 ---
 
-## 2. 核心路线：站点自己的 API，不抓 DOM
+## 2. 核心路线：能走 API 就走 API，API 加密才退 DOM
 
 参考项目共识（见调研）：DOM 抓取极脆弱，站点内部 API 稳定得多。
 
-**三级策略**（ChatArchive 同思路）：
+**三级策略**（ChatArchive 同思路，按平台实际能力选）：
 
-| 层 | 手段 | 何时用 |
-|---|---|---|
-| 1 | **站点 API**（页面内 `fetch`） | 平台已探测出端点（当前：秘塔） |
-| 2 | 页面内状态（localStorage / JS store） | 无 API 但能从页面状态读 |
-| 3 | DOM 抓取 + 自动滚动 | 前两层都没有 |
+| 层 | 手段 | 何时用 | 当前平台 |
+|---|---|---|---|
+| 1 | **站点 API**（页面内 `fetch`） | API 明文可用 | 秘塔 |
+| 2 | 页面内状态（localStorage / JS store） | 无 API 但能从页面状态读 | — |
+| 3 | DOM 抓取 + 自动滚动 | API 加密/不可用 | 商汤（`__data__` AES） |
+
+> 商汤 API 双向加密，退到第 3 层 DOM，详见 [docs/sensetime-dom-archive.md](sensetime-dom-archive.md)。
+> 秘塔 API 明文，走第 1 层，详见 [docs/metaso-archive-api.md](metaso-archive-api.md)。
 
 每条归档记录必须标注 `extraction.source`（`api` / `state` / `dom`）与 `extraction.complete`，
 **绝不把部分快照当作完整归档**（pinguarmy 的 completeness-aware 原则）。
