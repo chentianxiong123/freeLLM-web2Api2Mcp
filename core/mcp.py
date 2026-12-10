@@ -25,41 +25,6 @@ _SERVER_DESCRIPTION = (
     "网页版大模型 → MCP 工具：握手选定一个上游 AI，拿 token 后一直复用同一个上游会话。"
 )
 
-_SERVER_INSTRUCTIONS = """\
-aiweb2mcp：把网页版大模型（DeepSeek/豆包/Kimi/通义/智谱/元宝/秘塔等）包装成 MCP 工具。
-
-## ⚠️ 最重要的一条：token 必须复用，不要每次都握手
-
-**握手只做一次。** 拿到 token 后，**整个对话期间一直复用它**，
-每次调 `webchat` 都传同一个 token。
-
-- ❌ 不要每一轮提问都重新握手 —— 那会拿到新 token = 新会话 = **上下文全丢**。
-- ❌ 不要「保险起见先握手一下」 —— 手里已有 token 就直接用。
-- ✅ 只有**换新对话窗口 / 明确要换上游 / token 丢失**时，才重新握手。
-
-## 使用流程
-1. 先调 `list_web_llms()` 看有哪些**已启用**的上游可选（平台 + 极简说明 + 模式）。
-2. 调 `aiweb2mcp_handshake(platform="deepseek", model="")` **一次**，
-   选定一个上游，拿回一个专属 token（model 可空 = 该平台默认模式）。
-3. 之后**所有** `webchat(prompt, token)` 都用这同一个 token。
-
-**token 就是会话身份**：同一 token 反复调用会持续命中同一个上游会话
-（记得上下文，不新建）。
-
-## 工具
-- `list_web_llms()`  列出已启用的上游（平台 + 说明 + 模式），无需 token
-- `aiweb2mcp_handshake(platform, model)` **只在开始时调一次**，选定上游并拿 token
-- `webchat(prompt, token)` 提问，token 决定用哪个上游
-- `webchat_detailed(prompt, token)` 同 webchat，但 JSON 结构化返回思考区/引用来源（一般用不到）
-
-## 上游绑定
-握手时选定的**平台和模式会定死**，之后每次 webchat 都走同一个上游、同一个会话。
-要换上游 → 重新握手（新 token = 新会话 = 上下文重来）。
-不做「上游挂了自动换一个」——换上游等于丢上下文。
-
-## 注意事项
-- 秘塔是搜索型：适合事实/资料类问题，不适合写代码/创作。
-"""
 
 # 缺 token 时的返回文案：token 改成可选参数（不触发 schema 校验），
 # 由这里返回**明确引导**，让模型知道要先握手而不是瞎编一个。
@@ -73,7 +38,6 @@ NEED_TOKEN = error_json("NOT_BOUND", NEED_TOKEN_MSG)
 mcp = MCPServer(
     "aiweb2mcp",
     description=_SERVER_DESCRIPTION,
-    instructions=_SERVER_INSTRUCTIONS,
     version="0.2.0",
 )
 
@@ -85,16 +49,11 @@ async def aiweb2mcp_handshake(
     platform: str = "",
     model: str = "",
 ) -> str:
-    """**只在开始时调一次**：选定一个上游 AI，拿到专属 token。
-
-    ⚠️ 拿到 token 后**整个对话期间一直复用它**，不要每次提问都握手！
-    重复握手 = 新 token = 新会话 = **上下文全丢**。
+    """选定一个上游 AI，拿到专属 token（整个对话复用它，不要重复握手）。
 
     Args:
-        platform: 平台 key（先调 list_web_llms() 看已启用有哪些）。
-            选定后**定死**，之后每次 webchat 都走它。
-        model: 该平台的模式（可选，空 = 平台默认）。
-            模式也定死（有些平台会话中途不能切模式）。
+        platform: 平台 key（先调 list_web_llms() 看已启用有哪些）。选定后定死。
+        model: 该平台的模式，空 = 平台默认。也定死。
 
     Returns:
         你的专属 token + 使用说明。失败时返回 `{"error": ...}`，看返回判断。
@@ -165,14 +124,12 @@ def _client_name(ctx: Context | None) -> str:
 @mcp.tool()
 @mcp_error_contract
 async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
-    """向选定好的上游 AI 提问（复用同一个 token 以延续上下文）。
+    """向选定好的上游 AI 提问（传同一个 token 延续上下文）。
 
     Args:
         prompt: 提问内容。
-        token: 握手时拿到的专属 token。**每轮都传同一个值** —— 不要每轮
-            都重新握手拿新 token，那会丢掉整个对话历史。
-        options: 本轮的选项开关（可选），形如 `联网=开,深度思考=关`。
-            不传 = 用平台默认。未维护的选项会明确报错。
+        token: 握手拿到的专属 token，每轮传同一个（不要重新握手）。
+        options: 选项开关，形如 `联网=开,深度思考=关`，不传 = 平台默认。
 
     Returns:
         模型回答文本。失败时返回 `{"error": ...}`，看返回判断。
@@ -207,11 +164,10 @@ async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "")
 @mcp.tool()
 @mcp_error_contract
 async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
-    """同 webchat，但**结构化返回**：答案 + 会话标识（续接/归档用）。
+    """同 webchat，但结构化返回：答案 + 会话标识（续接/归档用）。
 
-    返回 JSON：`{"answer": <文本>, "conversation_id": <id>, "cid": <会话标识>}`。
-    失败时同样返回 `{"error": ...}`，看返回判断。
-    token 复用规则同 webchat（不要每次握手）。
+    返回 `{"answer", "conversation_id", "cid"}`；失败时返回 `{"error": ...}`。
+    token 复用规则同 webchat。
 
     Returns:
         JSON：{answer, conversation_id, platform, model}
@@ -245,11 +201,7 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: 
 @mcp.tool()
 @mcp_error_contract
 async def list_web_llms(ctx: Context) -> str:
-    """列出**已启用**的上游（平台 + 模型 + 选项），**全部列出**含未维护占位。
-
-    维护状态用 maintained_* 数组标（`list` 里但没有 = 未维护，选中会报错）。
-    这样下游不会误以为漏了模型，也不会静默跑偏到未维护项上。
-    停用的平台不出现。
+    """列出已启用的上游（平台 + 模型 + 选项），全列含未维护占位（选中会报错）。
     """
     from core.hub import enabled_platforms
 
@@ -316,17 +268,10 @@ def _parse_options(platform: str, raw: str) -> dict | str:
 @mcp.tool()
 @mcp_error_contract
 async def aiweb2mcp_unbind(ctx: Context, token: str = "") -> str:
-    """解绑（释放）一个 token：删掉它在会话池里的绑定。
-
-    什么时候用：
-      - 换上游 / 换模式 → 旧 token 不想要了，显式释放（避免 sessions.json 堆积）
-      - token 绑定的 web 会话被删了 / 失效了 → 重新握手前先把旧的清掉
-      - 不想再占用该上游会话了
-
-    解绑后再调 webchat(token) 会报 NOT_BOUND（需重新握手拿新 token）。
+    """解绑（释放）一个 token：删掉它在会话池里的绑定，释放上游会话。
 
     Args:
-        token: 要解绑的 token（握手拿到的那个）。空 token 报 NOT_BOUND。
+        token: 要解绑的 token（握手拿到的那个）。
     """
     if not token:
         return NEED_TOKEN
@@ -341,9 +286,7 @@ async def aiweb2mcp_unbind(ctx: Context, token: str = "") -> str:
 @mcp.tool()
 @mcp_error_contract
 async def aiweb2mcp_list_tokens(ctx: Context) -> str:
-    """列出当前所有已绑定的 token（会话池全量）。
-
-    用途：看哪些 token 还活着、各自绑了什么平台/模式，运维排查用。
+    """列出当前所有已绑定的 token（平台/模式/会话，运维排查用）。
     """
     from core.sessions import pool
     items = []
