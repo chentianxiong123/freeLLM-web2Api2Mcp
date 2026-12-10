@@ -819,7 +819,6 @@ def api_tasks() -> list[dict]:
 
 class ArchiveStartReq(BaseModel):
     platform: str = ""
-    tier: str = "human"      # human / normal / fast（节奏档位）
     limit: int = 0           # 0 = 不限
 
 
@@ -856,7 +855,7 @@ def api_gate_status() -> dict:
 
 @app.get("/api/archive/platforms")
 def api_archive_platforms() -> dict:
-    """已适配归档的平台 + 可用节奏档位。
+    """已适配归档的平台。
 
     mock 平台（key 以 mock 开头）懒注册——遍历配置里的平台，mock 开头的
     触发 get_adapter 注册，这样归档面板能选到它们（不碰真上游）。
@@ -870,7 +869,7 @@ def api_archive_platforms() -> dict:
                     plats.append(key)
             except Exception:
                 pass
-    return {"platforms": plats, "tiers": list(tutor_archive.TIERS)}
+    return {"platforms": plats}
 
 
 @app.post("/api/archive/start")
@@ -881,7 +880,7 @@ async def api_archive_start(req: ArchiveStartReq) -> dict:
     """
     from core.task_gate import TaskGateError
     try:
-        return tutor_archive.archive_start(req.platform, req.tier, req.limit)
+        return tutor_archive.archive_start(req.platform, req.limit)
     except TaskGateError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except (KeyError, ValueError) as e:

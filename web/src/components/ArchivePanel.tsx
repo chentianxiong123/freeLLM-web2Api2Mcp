@@ -17,9 +17,7 @@ interface Props {
 export default function ArchivePanel({ gate, refresh }: Props) {
   useLang()
   const [platforms, setPlatforms] = useState<string[]>([])
-  const [tiers, setTiers] = useState<string[]>([])
   const [platform, setPlatform] = useState('')
-  const [tier, setTier] = useState('human')
   const [limit, setLimit] = useState('1')
   const [jobs, setJobs] = useState<ArchiveJob[]>([])
   const [records, setRecords] = useState<ArchiveRecord[]>([])
@@ -40,7 +38,6 @@ export default function ArchivePanel({ gate, refresh }: Props) {
   useEffect(() => {
     api.archivePlatforms().then((d) => {
       setPlatforms(d.platforms || [])
-      setTiers(d.tiers || [])
       if (d.platforms?.length && !platform) setPlatform(d.platforms[0])
     }).catch((e) => console.error('加载归档平台失败', e))
   }, [platform])
@@ -58,8 +55,8 @@ export default function ArchivePanel({ gate, refresh }: Props) {
     setBusy(true)
     setMsg('')
     try {
-      const r = await api.archiveStart(platform, tier, Number(limit) || 0)
-      setMsg(t('archive.started').replace('{job}', r.job_id).replace('{tier}', r.tier))
+      const r = await api.archiveStart(platform, Number(limit) || 0)
+      setMsg(t('archive.started').replace('{job}', r.job_id))
       refresh()
       load()
     } catch (e: any) {
@@ -105,21 +102,6 @@ export default function ArchivePanel({ gate, refresh }: Props) {
               </select>
             </label>
             <label className="text-sm">
-              <div className="mb-1 text-xs text-muted-foreground">{t('archive.tier')}</div>
-              <select
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-                value={tier}
-                onChange={(e) => setTier(e.target.value)}>
-                {tiers.map((tier) => (
-                  <option key={tier} value={tier}>
-                    {tier === 'human' ? t('archive.tierHuman')
-                      : tier === 'normal' ? t('archive.tierNormal')
-                        : t('archive.tierFast')}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm">
               <div className="mb-1 text-xs text-muted-foreground">{t('archive.limit')}</div>
               <Input className="w-28" value={limit}
                 onChange={(e) => setLimit(e.target.value)} />
@@ -152,7 +134,7 @@ export default function ArchivePanel({ gate, refresh }: Props) {
                   <span className="font-mono text-muted-foreground">{j.job_id}</span>
                   <span className="text-muted-foreground">
                     {t('archive.jobProgress')
-                      .replace('{platform}', j.platform).replace('{tier}', j.tier)
+                      .replace('{platform}', j.platform)
                       .replace('{total}', String(j.total)).replace('{done}', String(j.done))
                       .replace('{skipped}', String(j.skipped)).replace('{failed}', String(j.failed))}
                     {j.stage ? ` · ${j.stage}` : ''}

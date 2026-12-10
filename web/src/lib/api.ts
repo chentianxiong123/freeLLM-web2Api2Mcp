@@ -152,7 +152,7 @@ export interface ArchiveRecord {
 export interface ArchiveJob {
   job_id: string
   platform: string
-  tier: string
+
   limit?: number
   status: 'running' | 'done' | 'failed' | string
   stage?: string
@@ -251,10 +251,10 @@ export const api = {
   gateStatus: () => j<GateStatus>('/api/gate/status'),
   browserStatus: () => j<BrowserStatus>('/api/browser/status'),
   browserStop: () => j<{ ok: boolean; running: boolean }>('/api/browser/stop', { method: 'POST' }),
-  archivePlatforms: () => j<{ platforms: string[]; tiers: string[] }>('/api/archive/platforms'),
-  archiveStart: (platform: string, tier: string, limit: number) =>
-    j<{ job_id: string; platform: string; tier: string }>('/api/archive/start', {
-      method: 'POST', body: JSON.stringify({ platform, tier, limit }),
+  archivePlatforms: () => j<{ platforms: string[] }>('/api/archive/platforms'),
+  archiveStart: (platform: string, limit: number) =>
+    j<{ job_id: string; platform: string }>('/api/archive/start', {
+      method: 'POST', body: JSON.stringify({ platform, limit }),
     }),
   archiveStatus: () => j<{ jobs: ArchiveJob[] }>('/api/archive/status'),
   archiveRecords: (platform: string, limit: number) =>

@@ -11,7 +11,7 @@
 - 归档失败**显式记录**，不静默跳过
 
 对外：
-    archive_start(platform, tier, limit) -> job_id   启动后台归档
+    archive_start(platform, limit) -> job_id   启动后台归档
     archive_status() -> dict                         进度
     archive_records(platform, q, limit) -> list      列出记录
     archive_export(platform, fmt) -> str             导出
@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import random
 import threading
 import time
 from dataclasses import dataclass, field
@@ -45,93 +44,7 @@ SCHEMA_VERSION = 1
 #   chatgpt2notion 1.0–1.5s（<50 会话），100+ 会话 → 2.0–3.5s
 #
 # 用户要求：**宁愿慢也不要快**，尽量不要被限流 → 默认档比参考项目更保守。
-# 每档的两个数字含义：
-#   session_gap = 会话与会话之间的间隔（跨会话）
-#   req_gap     = 同一会话内相邻两个请求的间隔（我们的每会话 2 个 GET）
-TIERS: dict[str, dict[str, Any]] = {
-    "human":  {"session_gap": (20.0, 45.0), "req_gap": (4.0, 8.0),  "navigate": True},
-    "normal": {"session_gap": (10.0, 20.0), "req_gap": (3.0, 5.0),  "navigate": True},
-    "fast":   {"session_gap": (5.0, 8.0),   "req_gap": (2.0, 3.0),  "navigate": False},
-}
 
-
-# ---------------------------------------------------------------------------
-# 节奏控制：随机间隔 + 429 退避 + 永久抬高基准
-# ---------------------------------------------------------------------------
-
-class Pacer:
-    """请求节奏控制。
-
-    - 间隔是**随机**的（避免节拍器一样的规律）
-    - **每个请求前都限速**（不只会话之间）：同一会话的 2 个 GET 之间也有间隔
-    - 撞 429：间隔 ×2（上限 60s），至少冷却 5 分钟
-    - 连续 20 次成功：间隔 ×0.5 逐步回落
-    - 被限流过：基准永久抬高一档（scrapemychats: permanently slows down）
-    - 永不并发
-    """
-
-    MAX_GAP = 90.0
-    COOLDOWN_AFTER_429 = 600.0   # 撞 429 至少冷却 10 分钟（宁慢勿快）
-    RECOVER_AFTER = 20            # 连续成功多少次后回落
-
-    def __init__(self, tier: str = "human") -> None:
-        if tier not in TIERS:
-            raise ValueError(f"未知档位 {tier!r}，可选：{list(TIERS)}")
-        self.tier = tier
-        cfg = TIERS[tier]
-        self.base_session = tuple(float(x) for x in cfg["session_gap"])
-        self.base_req = tuple(float(x) for x in cfg["req_gap"])
-        self._factor = 1.0
-        self._cool_until = 0.0
-        self._ok_streak = 0
-        self._ever_throttled = False
-        self._last_request = 0.0
-
-    def _gap(self, base: tuple[float, float]) -> float:
-        lo = min(base) * self._factor
-        hi = max(base) * self._factor
-        return random.uniform(lo, min(hi, self.MAX_GAP))
-
-    async def wait(self, kind: str = "session") -> float:
-        """等到可以发下一个请求。返回实际等待秒数。
-
-        kind="session"：会话之间的间隔（更长）
-        kind="req"    ：同一会话内相邻请求的间隔
-        """
-        now = time.monotonic()
-        if now < self._cool_until:
-            gap = self._cool_until - now
-        else:
-            base = self.base_session if kind == "session" else self.base_req
-            gap = self._gap(base)
-        await asyncio.sleep(gap)
-        self._last_request = time.monotonic()
-        return gap
-
-    def on_success(self) -> None:
-        self._ok_streak += 1
-        if self._ok_streak >= self.RECOVER_AFTER and self._factor > 1.0:
-            self._factor = max(1.0, self._factor / 2)
-            self._ok_streak = 0
-
-    def on_throttled(self, retry_after: float = 0.0) -> None:
-        """撞 429 / 被限流。"""
-        self._factor = min(self._factor * 2, 4.0)
-        self._cool_until = time.monotonic() + max(self.COOLDOWN_AFTER_429, retry_after)
-        self._ok_streak = 0
-        if not self._ever_throttled:
-            # 基准永久抬高：两个间隔各 ×1.5
-            self.base_session = (min(self.base_session[0] * 1.5, 90.0),
-                                 min(self.base_session[1] * 1.5, 90.0))
-            self.base_req = (min(self.base_req[0] * 1.5, 30.0),
-                             min(self.base_req[1] * 1.5, 30.0))
-            self._ever_throttled = True
-
-    def stats(self) -> dict:
-        return {"tier": self.tier,
-                "session_gap": list(self.base_session), "req_gap": list(self.base_req),
-                "factor": self._factor, "throttled": self._ever_throttled,
-                "cooldown_remain": max(0.0, round(self._cool_until - time.monotonic(), 1))}
 
 
 # ---------------------------------------------------------------------------
@@ -160,9 +73,7 @@ class BaseAdapter:
     #: 该平台是否有可用的归档端点；False 时归档明确报错，不静默跳过
     supported = False
 
-    def __init__(self, pacer=None, platform: str | None = None, chat_url: str | None = None) -> None:
-        #: 节奏控制器（每个请求前都限速）；由归档任务注入
-        self.pacer = pacer
+    def __init__(self, platform: str | None = None, chat_url: str | None = None) -> None:
         #: 平台标识（记录进 JSONL 的 platform 字段）。默认用类属性；
         #: 同一适配器逻辑可服务多个同构平台（如 mock-a/mock-b 复用同一适配器）时
         #: 在注册时传 platform 覆盖。
@@ -172,9 +83,6 @@ class BaseAdapter:
         if chat_url is not None:
             self.chat_url = chat_url
 
-    async def _pace(self, kind: str = "req") -> None:
-        if self.pacer is not None:
-            await self.pacer.wait(kind)
 
     async def list_sessions(self, page) -> list[dict]:
         raise NotImplementedError
@@ -189,7 +97,6 @@ class BaseAdapter:
         """
         sessions = await self.list_sessions(page)
         for s in sessions:
-            await self._pace("session")
             yield await self.fetch_session(page, s["id"])
 
 
@@ -211,7 +118,6 @@ class MetasoAdapter(BaseAdapter):
 
         每个请求前先限速（宁可慢也不要快）。
         """
-        await self._pace("req")
         res = await page.evaluate(
             """async (path) => {
                 const r = await fetch(path, {credentials: 'include'});
@@ -251,7 +157,6 @@ class MetasoAdapter(BaseAdapter):
             if page_index >= total_pages or not items:
                 break
             # 分页之间也限速（pplx-tools: 分页 ≥3s）
-            await self._pace("req")
         return out
 
     async def fetch_session(self, page, sid: str) -> dict:
@@ -367,8 +272,8 @@ class SenseTimeAdapter(BaseAdapter):
     _MD = '[class*="MarkdownText"]'
     _SID_RE = re.compile(r"session_id=([0-9a-f-]{20,})")
 
-    def __init__(self, pacer=None, platform: str | None = None, chat_url: str | None = None):
-        super().__init__(pacer, platform, chat_url)
+    def __init__(self, platform: str | None = None, chat_url: str | None = None):
+        super().__init__(platform, chat_url)
         self._seen: set[str] = set()
 
     async def _ensure_side_open(self, page) -> None:
@@ -728,7 +633,6 @@ def read_records(platform: str | None = None, limit: int = 200,
 class ArchiveJob:
     job_id: str
     platform: str
-    tier: str
     limit: int
     status: str = "running"          # running / done / failed
     stage: str = ""                 # 当前阶段（定位卡点）
@@ -740,7 +644,6 @@ class ArchiveJob:
     started_at: float = field(default_factory=time.time)
     finished_at: float = 0.0
     error: str = ""
-    pacer: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         d = {k: v for k, v in self.__dict__.items()}
@@ -753,20 +656,18 @@ _JOB_LOCK = threading.Lock()
 _TASKS: set = set()          # 持有 task 引用，否则会被 GC（导致任务静默消失）
 
 
-def archive_start(platform: str, tier: str = "human", limit: int = 0) -> dict:
+def archive_start(platform: str, limit: int = 0) -> dict:
     """启动归档（后台任务，立即返回）。
 
     闸门在这里获取（同步）：有问答/登录检测在跑 → 直接抛 TaskGateError，
     不排队、不静默等待。
     """
     get_adapter(platform)         # 未适配的平台在这里明确报错
-    if tier not in TIERS:
-        raise ValueError(f"未知档位 {tier!r}，可选：{list(TIERS)}")
     import uuid
     job_id = uuid.uuid4().hex[:12]
     gate.acquire_archive(job_id)  # 与问答/登录检测互斥
     try:
-        job = ArchiveJob(job_id=job_id, platform=platform, tier=tier, limit=int(limit))
+        job = ArchiveJob(job_id=job_id, platform=platform, limit=int(limit))
         with _JOB_LOCK:
             _JOBS[job_id] = job
         task = asyncio.create_task(_run_job(job))
@@ -775,7 +676,7 @@ def archive_start(platform: str, tier: str = "human", limit: int = 0) -> dict:
     except Exception:
         gate.release_archive()
         raise
-    return {"job_id": job_id, "platform": platform, "tier": tier}
+    return {"job_id": job_id, "platform": platform}
 
 
 async def _run_job(job: ArchiveJob) -> None:
@@ -795,11 +696,7 @@ async def _run_job(job: ArchiveJob) -> None:
 
 
 async def _run_job_locked(job: ArchiveJob, hub) -> None:
-    pacer = Pacer(job.tier)
-    # 适配器带自己的 pacer（适配器是单例，不能共用节奏状态）
     adapter = get_adapter(job.platform)
-    adapter.pacer = pacer
-    job.pacer = pacer.stats()
     state = _load_state(job.platform)
     try:
         job.stage = "ensure_page"
@@ -830,7 +727,7 @@ async def _run_job_locked(job: ArchiveJob, hub) -> None:
                     "error": f"{type(e).__name__}: {e}", "ts": time.time()}
                 _save_state(job.platform, state)
                 _log_error(job.platform, f"会话 {sid} 归档失败: {e}")
-            job.pacer = pacer.stats()
+
             if job.limit and job.done >= job.limit:
                 break
         job.status = "done"
@@ -840,7 +737,7 @@ async def _run_job_locked(job: ArchiveJob, hub) -> None:
         _log_error(job.platform, f"归档任务失败: {e}")
     finally:
         job.finished_at = time.time()
-        job.pacer = pacer.stats()
+
 
 
 def archive_status(job_id: str = "") -> dict:

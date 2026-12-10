@@ -151,7 +151,7 @@ def main() -> int:
         print("③ MCP 提问成功 token=", token[:12], "answer:", answer[:40], "…")
 
         # 启动归档
-        st = post("/api/archive/start", {"platform": MOCK_KEY, "tier": "fast", "limit": 0})
+        st = post("/api/archive/start", {"platform": MOCK_KEY, "limit": 0})
         job = st["job_id"]
         print("④ 归档启动 job:", job)
 

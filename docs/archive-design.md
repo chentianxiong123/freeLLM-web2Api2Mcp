@@ -122,39 +122,33 @@
 
 ---
 
-## 5. 节奏与风控（抄参考项目）
+## 5. 节奏（DOM 路线：无需限速）
 
-所有成熟归档项目都把「慢速」当**风控要求**，不是性能旋钮。
-（pplx-tools 原文："archive traffic must look like ordinary browsing. This is an explicit
-anti-risk-control requirement, not a tunable performance knob."）
+归档**全走 DOM 路线**（读浏览器已渲染的内容），不再有"发请求触发风控"的问题，
+因此**删掉了 Pacer / 节奏档位（human/normal/fast）/ 429 退避**那套机制。
 
-### 5.1 三档节奏
+> 原 §5 的三档节奏 + 退避是给 **API 路线**（页面内 fetch 发请求）防风控用的。
+> 全转 DOM 后，DOM 读的是浏览器已解密渲染的结果，没有"高频请求打风控"的问题。
 
-| 档位 | 每会话间隔 | 模式 | 用途 |
-|---|---|---|---|
-| `human`（默认） | **8–20s 随机** | 导航 `/chat/{id}` | 账号敏感、日常归档 |
-| `normal` | **3–6s 随机** | 导航 | 会话不多、想快点 |
-| `fast` | **1–2s 随机** | 页面内 fetch | 大量会话、可接受更高风险 |
+### 5.1 保留什么
 
-数字参考：pplx-tools 10–20s、scrapemychats ~10–20s/会话、gpt-exporter ≥6.1s 地板、
-chatgpt2notion 1.0–1.5s（<50 会话）。
+- **事件驱动等待**：点击会话 / 滚动虚拟列表后，等"特征出现"（如消息容器渲染完成、
+  虚拟列表稳定），不用固定 sleep 猜时间（与问答侧的 generating_selector 同一范式）。
+- **永不并发**：归档仍是串行（一次一个平台），参考项目共识。
+- **拟人节奏**：滚动/点击保留轻微随机间隔（避免前端虚拟列表渲染跟不上），
+  但不再是"风控地板"。
 
-**随机而非固定** —— 避免节拍器一样的规律（"randomization prevents perfectly regular intervals"）。
+### 5.2 删了什么
 
-### 5.2 退避（抄 gpt-exporter / ai-chat-exporter）
+| 项 | 状态 |
+|---|---|
+| `Pacer` 类 + `TIERS` 三档 | 删除 |
+| 429 退避（撞限流 ×2、冷却、永久抬高） | 删除 |
+| `tier` 参数（API/UI/i18n/文档） | 删除 |
 
-```
-撞 429        → 间隔 ×2（上限 60s），至少冷却 5 分钟再继续
-连续 20 次成功 → 间隔 ×0.5 逐步回落基准
-被限流过      → 基准永久抬高一档（scrapemychats: "permanently slows down"）
-```
+DOM 路线不发 HTTP 请求。每个会话 ≈ 1 次侧边栏点击 + 1 次 DOM 读取 + （可选）
+思考区/来源 toggle。对浏览器是"一次页面操作"，对上游无额外请求。
 
-**永不并发** —— 所有参考项目都是串行。
-
-### 5.3 我们的请求量
-
-每个会话 2 个请求（`session/{id}` + `conversation/{id}/branched-messages`）。
-pplx 的基准是「单次导出 = 1~2 个请求 ≈ 一次页面浏览」—— 我们正好在这个量级。
 
 ---
 
@@ -238,7 +232,7 @@ class BaseAdapter:
 ## 11. 待办
 
 - [ ] 秘塔适配器实现
-- [ ] 节奏/退避/断点续跑
+- [ ] 断点续跑
 - [ ] API + UI
 - [ ] mock 站点加真 API（可在 mock 上测，不碰真上游）
 - [ ] 逐平台探测
