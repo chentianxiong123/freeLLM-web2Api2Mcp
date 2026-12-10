@@ -72,6 +72,17 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">{t('settings.passwordHint')}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="text-sm">{t('settings.mcpAuth')}</label>
+            <select
+              className="h-9 rounded-md border bg-background px-2 text-sm"
+              value={s?.mcp_auth || 'off'}
+              onChange={(e) => save({ mcp_auth: e.target.value })}>
+              <option value="off">{t('common.off') || '关闭'}</option>
+              <option value="on">{t('common.on') || '开启'}</option>
+            </select>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">{t('settings.mcpAuthHint')}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <label className="text-sm">{t('settings.ipWhitelist')}</label>
             <Input className="w-64" value={s?.ip_whitelist || ''}
               onChange={(e) => setS({ ...s, ip_whitelist: e.target.value } as Settings)} />

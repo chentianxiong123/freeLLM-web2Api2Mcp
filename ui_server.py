@@ -35,6 +35,7 @@ from core import tasks
 from core.task_gate import TaskGateError
 from core.scheduler import scheduler
 from core.config import (
+    get_mcp_auth, set_mcp_auth,
     ROOT,
     drop_platform_model,
     get_browser,
@@ -109,11 +110,15 @@ async def auth_middleware(request: Request, call_next):
 
     静态资源（/assets/*、/）和 /api/login 放行，否则页面都打不开。
     """
-    from core.config import get_password
+    from core.config import get_password, get_mcp_auth, set_mcp_auth
     password = get_password()
+    mcp_auth = get_mcp_auth()
     path = request.url.path
-    if password and (path.startswith("/api/") or path.startswith("/mcp/")) \
-            and path != "/api/login":
+    # /api/*：password 非空即需 Bearer（原逻辑）
+    need_api = bool(password) and path.startswith("/api/") and path != "/api/login"
+    # /mcp/*：需 password 非空 **且** 面板开了 mcp_auth（默认 off 不鉴权，方便本机/pi 直接连）
+    need_mcp = bool(password) and mcp_auth == "on" and path.startswith("/mcp/")
+    if need_api or need_mcp:
         auth = request.headers.get("authorization", "")
         supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
         if supplied != password:
@@ -187,6 +192,7 @@ class SettingsReq(BaseModel):
     theme: str = ""
     language: str = ""
     password: str | None = None
+    mcp_auth: str | None = None
     ip_whitelist: str | None = None
     headless: bool | None = None
 
@@ -512,6 +518,7 @@ def api_settings() -> dict:
         "theme": get_theme(),
         "language": get_language(),
         "password_set": bool(get_password()),  # 不回传明文，只回传是否已设置
+        "mcp_auth": get_mcp_auth(),
         "ip_whitelist": ",".join(get_ip_whitelist()),
     }
 
@@ -544,6 +551,8 @@ def api_set_settings(req: SettingsReq) -> dict:
         set_language(req.language)
     if req.password is not None:
         set_password(req.password)
+    if req.mcp_auth is not None:
+        set_mcp_auth(req.mcp_auth)
     if req.ip_whitelist is not None:
         set_ip_whitelist(req.ip_whitelist)
     return api_settings()

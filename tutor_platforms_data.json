@@ -168,7 +168,11 @@
   "new_chat_shortcut": "",
   "send_selector": "",
   "message_list_selector": "[class*=\"markdown-body\" i]",
-  "exclude_selectors": [],
+  "exclude_selectors": [
+   "[class*=\"course-hover\" i]",
+   "[class*=\"course\" i] .course-info",
+   "style"
+  ],
   "generating_selector": "button[aria-label=\"停止生成\"],button[aria-label*=\"停止\"],button[aria-label=\"Stop generating\"],button[aria-label*=\"Stop\"],[class*=\"stop-generat\" i]",
   "anchor_normalize": true,
   "answer_max_len": 6000,

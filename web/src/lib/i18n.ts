@@ -58,6 +58,10 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'settings.passwordOff': { zh: '关闭密码验证', en: 'Disable password' },
   'settings.passwordOffHint': { zh: '关闭后任何人都能访问管理台和 MCP（仅可信网络使用）。', en: 'Anyone can then access console and MCP (trusted networks only).' },
   'settings.ipWhitelist': { zh: 'IP 白名单（逗号分隔，留空=不限）', en: 'IP allowlist (comma-separated, empty = any)' },
+  'settings.mcpAuth': { zh: 'MCP 鉴权开关', en: 'MCP Auth Toggle' },
+  'common.on': { zh: '开启', en: 'On' },
+  'common.off': { zh: '关闭', en: 'Off' },
+  'settings.mcpAuthHint': { zh: '开启后 /mcp 需 Bearer 密码（需先设置访问密码）。默认关闭，本机/pi 直接连无需密码。', en: 'When on, /mcp requires Bearer password (needs access password set first). Default off for local/pi direct connect.' },
   // App.tsx（header/tabs/任务/测试提问）
   'app.title': { zh: "AIweb2mcp 控制台", en: "AIweb2mcp Console" },
   'app.subtitle': { zh: "网页版 LLM → MCP 工具 · 管理面", en: "Web LLM → MCP tools · Admin" },

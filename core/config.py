@@ -255,6 +255,7 @@ DEFAULT_SETTINGS = {
     "notify_failure": True,   # 失败（需要关注）
     "max_log": 10000,        # 任务日志保留条数
     "password": "",          # 访问密码（空=不启用）
+    "mcp_auth": "off",       # MCP 鉴权开关：off=不鉴权 / on=需 Bearer 密码（需 password 非空）
     "ip_whitelist": "",      # IP 白名单（逗号分隔，空=不限）
     # 界面（前端即时生效）
     "theme": "system",      # light / dark / system
@@ -430,6 +431,15 @@ def set_language(v: str) -> None:
 
 def get_password() -> str:
     return str(_settings().get("password", ""))
+
+
+def get_mcp_auth() -> str:
+    """MCP 鉴权开关：'off'（默认）/ 'on'（需 Bearer）。"""
+    return str(_settings().get("mcp_auth", "off"))
+
+
+def set_mcp_auth(v: str) -> None:
+    s = _settings(); s["mcp_auth"] = v if v in ("off", "on") else "off"; _save_settings(s)
 
 
 def set_password(v: str) -> None:

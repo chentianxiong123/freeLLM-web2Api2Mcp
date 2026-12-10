@@ -25,6 +25,7 @@ export interface Settings {
   language?: 'zh-CN' | 'en'
   password_set?: boolean
   password?: string
+  mcp_auth?: string
   ip_whitelist?: string
 }
 
