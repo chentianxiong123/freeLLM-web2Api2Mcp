@@ -22,7 +22,8 @@ from core.errors import error_json, mcp_error_contract
 
 # 元数据：给 MCP 客户端/下游 agent 看的简介 + 使用说明（initialize 时下发）
 _SERVER_DESCRIPTION = (
-    "网页版大模型 → MCP 工具：握手选定一个上游 AI，拿 token 后一直复用同一个上游会话。"
+    "网页版大模型 → MCP 工具：握手选上游拿 token，webchat 复用 token 续接（web 问答）；"
+    "web 主导写代码模式见 skills/web-led-coding（大模型主导、小模型执行，激活式）。"
 )
 
 
