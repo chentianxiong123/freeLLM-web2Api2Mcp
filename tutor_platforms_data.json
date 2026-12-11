@@ -219,6 +219,27 @@
   "sources_trigger_selector": "text=\"来源\"",
   "source_fields": {
    "title": "[class*=\"contentContainer\" i]"
+  },
+  "options": {
+   "搜索范围": {
+    "type": "single",
+    "list": [
+     "全网",
+     "互动网页",
+     "文库",
+     "学术",
+     "所有文献",
+     "图片",
+     "视频",
+     "播客"
+    ],
+    "default": "全网",
+    "maintained": [
+     "全网"
+    ],
+    "selector": "[class*='search-kits_search-range']",
+    "item_selector": "[class*='meta-setting-item']:has-text('{value}')"
+   }
   }
  },
  "sensetime": {
@@ -291,16 +312,6 @@
      "关"
     ],
     "selector": "[class*='chatTypeSelector' i]:has-text('联网')"
-   },
-   "视频理解": {
-    "type": "toggle",
-    "list": [
-     "开",
-     "关"
-    ],
-    "default": "关",
-    "maintained": [],
-    "selector": ""
    }
   }
  }

@@ -255,6 +255,7 @@ def api_get_options(key: str) -> dict:
 class OptionItem(BaseModel):
     # 字段名不能叫 list（会遮蔽内置类型），用 alias 保持前端 wire 格式
     name: str
+    opt_type: str = Field(default="toggle", alias="type")
     option_list: list[str] = Field(default_factory=list, alias="list")
     default: str = ""
     maintained: list[str] = Field(default_factory=list)
@@ -271,7 +272,7 @@ def api_save_options(key: str, req: OptionsReq) -> dict:
     """保存某平台支持的选型（叠加开关）配置。"""
     try:
         return save_platform_options(key, {"options": [
-            {"name": it.name, "list": it.option_list, "default": it.default,
+            {"name": it.name, "type": it.opt_type, "list": it.option_list, "default": it.default,
              "maintained": it.maintained} for it in req.options
         ]})
     except KeyError as e:

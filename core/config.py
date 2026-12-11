@@ -62,15 +62,16 @@ class Provider:
     logged_in_selector: str = ""
     logged_out_selector: str = ""
     answer_selector: str = ""
-    # ── 能力选择：两个维度，严格不混（见 docs/platform-models-paradigm.md）──
-    # 模型（model）= 主体能力档：决定「用哪档能力回答」。一平台多档，同一时刻只有一个生效
-    #   → 互斥单选。如秘塔 简洁/深入/深度研究；商汤 SenseNova-V6.5-Pro/-Video-Beta。
-    # 选型（option）= 叠加在模型上的开关/范围：附加能力，不改变档位。
-    #   → 可组合多选（可开可关）。如商汤 深度思考/联网/视频理解。
-    # 禁用项（disabled）= 未维护的模型或选型：列出来占位（控制台看得见），但不可选；
+    # ── 能力选择：严格按维度分类（见 docs/platform-models-paradigm.md）──
+    # 模型（model）= 唯一互斥维度：主体能力档，同一时刻只有一个生效。
+    #   如秘塔 简洁/深入/深度研究；商汤 SenseNova-V6.5-Pro/-Video-Beta（视频能力是模型本身）。
+    # 选型（options）= 多个独立维度，每个维度内部单选、维度之间可叠加：
+    #   - type=toggle：开关型（值如 开/关），多个开关可同时开，如商汤 深度思考、联网。
+    #   - type=single：范围型（值如 全网/文库/学术），维度内互斥单选，如秘塔 搜索范围。
+    # 禁用项（disabled）= 未维护的模型或选型值：列出来占位（控制台看得见），但不可选；
     #   选中 → 明确报 NOT_MAINTAINED，不静默跑偏。禁用判定 = 不在 `maintained` 列表里。
-    models: dict = field(default_factory=dict)  # 能力档（互斥单选）：list / default / maintained / selector
-    options: dict = field(default_factory=dict)  # 叠加开关（可组合多选）：list / default / maintained / selector
+    models: dict = field(default_factory=dict)  # 互斥维度：list / default / maintained / selector
+    options: dict = field(default_factory=dict)  # 独立维度集：{名: type/list/default/maintained/selector}
     # -- 思考区 / 引用来源（对齐 OpenAI 协议的 reasoning + 检索注入）--
     # 思考区：容器选择器（折叠+展开都算）；toggle 空=不需展开（默认展开）
     thinking_selector: str = ""
@@ -186,9 +187,14 @@ def save_platform_models(key: str, models: dict) -> dict:
         default = names[0]
     # maintained：取入参；**不传 = 保留原值**（roundtrip 字节级还原，不擅自"全维护"）。
     # 原值也没有 → 回退全维护（不写空，避免"未维护=禁用项"语义凭空消失）。
-    maintained = [str(x).strip() for x in (models.get("maintained") or []) if str(x).strip()]
+    maintained = [x for x in (str(v).strip() for v in (models.get("maintained") or [])) if x]
     if not maintained:
         maintained = list(old.get("maintained") or [])
+    maintained = [x for x in maintained if x in names]  # 清单外的维护标记无意义，丢弃防脏数据
+    if not maintained:
+        maintained = names
+    if default not in maintained:
+        raise ValueError(f"当前模型「{default}」未维护（禁用项不能设为当前模型）")
     raw[key]["models"] = {
         "list": names,
         "default": default,
@@ -202,12 +208,17 @@ def save_platform_models(key: str, models: dict) -> dict:
 
 
 def platform_options(key: str) -> dict:
-    """某平台支持的选型（叠加开关）配置：{name: {list, default, maintained, selector}}。"""
+    """某平台全部选型维度：{name: {type, list, default, maintained, selector}}。
+
+    type=toggle：开关维度，多个开关可叠加（深度思考/联网）；
+    type=single：范围维度，维度内互斥单选（搜索范围）。旧数据无 type 时按 toggle 兼容。
+    """
     p = get_provider(key)
     o = p.options or {}
     out = {}
     for name, cfg in o.items():
         out[name] = {
+            "type": cfg.get("type") or "toggle",
             "list": list(cfg.get("list") or []),
             "default": cfg.get("default") or "",
             "maintained": list(cfg.get("maintained") or []),
@@ -219,8 +230,8 @@ def platform_options(key: str) -> dict:
 def save_platform_options(key: str, options: dict) -> dict:
     """保存某平台的选型（叠加开关）配置，写回 tutor_platforms_data.json。
 
-    UI 只改 name / list / default / maintained；selector 是驱动配置，原样保留。
-    options 空 = 该平台无选型概念 → 写回 options: null。
+    UI 只改 name / type / list / default / maintained；selector 是驱动配置，原样保留。
+    options 空 = 该平台无选型维度 → 写回 options: null。
     """
     raw = json.loads(PLATFORM_DATA.read_text(encoding="utf-8"))
     if key not in raw:
@@ -240,9 +251,15 @@ def save_platform_options(key: str, options: dict) -> dict:
         default = str(it.get("default") or "")
         if default and default not in valid:
             raise ValueError(f"选型「{name}」默认 `{default}` 不在可选 {valid} 里")
+        opt_type = str(it.get("type") or (old.get(name) or {}).get("type") or "toggle")
+        if opt_type not in ("toggle", "single"):
+            raise ValueError(f"选型「{name}」类型非法: {opt_type}（只能 toggle/single）")
         maintained = [str(x).strip() for x in (it.get("maintained") or []) if str(x).strip()]
+        if default and maintained and default not in maintained:
+            raise ValueError(f"选型「{name}」默认 `{default}` 未维护（禁用值不能设为默认）")
         old_cfg = old.get(name) or {}
         new_options[name] = {
+            "type": opt_type,
             "list": valid,
             "default": default,
             "maintained": maintained,

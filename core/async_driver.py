@@ -353,13 +353,33 @@ class AsyncWebDriver:
         await self.page.wait_for_timeout(600)
 
     async def set_options(self, options: dict | None) -> None:
-        """切换平台选项开关（默认空实现：无选项的平台直接跳过）。
+        """切换选型维度（默认实现只处理 type=single 单选范围；toggle 由子类自理）。
 
-        选项 = 叠加在模型上的开关/范围（秘塔搜索范围、商汤深度思考/联网）。
-        options: {选项名: 目标值}。不传/空 = 用页面默认（不切换）。
+        维度语义：options={维度名: 目标值}。single 维度内互斥，点选项即生效；
+        toggle 维度基类不处理（商汤子类自己点击开关）。无配置/未传 = 跳过。
         """
         if not options:
             return
+        opt_cfg = self.p.options or {}
+        for name, val in options.items():
+            cfg = opt_cfg.get(name) or {}
+            if (cfg.get("type") or "toggle") != "single":
+                continue  # toggle 由子类处理，基类跳过
+            open_sel = cfg.get("selector") or ""
+            item_tpl = cfg.get("item_selector") or ""
+            if not open_sel or not item_tpl:
+                raise SelectorError(
+                    f"平台 {self.p.key} 选型「{name}」未配 selector/item_selector")
+            item_sel = item_tpl.format(value=val)
+            async with _input_guard():
+                await self.page.locator(open_sel).first.click()
+                await self.page.wait_for_timeout(500)
+                item = self.page.locator(item_sel).first
+                if await item.count() == 0:
+                    raise SelectorError(
+                        f"平台 {self.p.key} 选型「{name}」未找到值「{val}」: {item_sel!r}")
+                await item.click()
+            await self.page.wait_for_timeout(500)
 
     async def send(self, text: str) -> None:
         box = await self.pick_input()
@@ -839,12 +859,14 @@ class SenseTimeDriver(AsyncWebDriver):
             return
         opt_cfg = self.p.options or {}
         for name, val in options.items():
+            cfg = opt_cfg.get(name) or {}
+            if (cfg.get("type") or "toggle") != "toggle":
+                continue  # single 维度不归商汤驱动处理
             if str(val) != "开":
                 continue  # 商汤页面默认是「关」，目标「关」无需动作
-            cfg = opt_cfg.get(name) or {}
             sel = cfg.get("selector") or ""
             if not sel:
-                continue  # 未维护/无 selector（视频理解）→ 跳过
+                continue  # 无 selector（未维护）→ 跳过
             loc = self.page.locator(sel).first
             if await loc.count() == 0:
                 raise SelectorError(

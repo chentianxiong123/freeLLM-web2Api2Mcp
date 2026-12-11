@@ -245,9 +245,11 @@ def _default_options(platform: str) -> dict | str:
     """取控制台配置的默认选项 → {选项名: 默认值}（MCP 不暴露清单，运行时用配置）。
 
     校验：default 在 list 里、且维护（maintained）。配置 default 未维护/非法
-    → 返回错误 JSON（不静默跑偏：配置错了要让人知道）。无 default = 该选项不动作。
-    特例「关」：商汤页面默认关、目标关无需动作，且未维护的选项（如视频理解）
-    默认关是合法的——跳过校验且不入快照（快照只存需要点开的项）。
+    → 返回错误 JSON（不静默跑偏：配置错了要让人知道）。无 default = 该维度不动作。
+    快照语义（维度模型）：
+    - type=toggle：每个开关独立；值为「关」= 页面默认、无需动作，不入快照
+      （快照只存需要点开的「开」），多个开关可同时入快照（可叠加）。
+    - type=single：维度内互斥单选，选中值必须进快照（如秘塔 搜索范围=全网）。
     """
     providers = load_providers()
     p = providers.get(platform)
@@ -257,9 +259,10 @@ def _default_options(platform: str) -> dict | str:
         valid = cfg.get("list") or []
         default = cfg.get("default") or ""
         if not default:
-            continue  # 无 default = 默认不动作
-        if default == "关":
-            continue  # 页面默认关、无需动作；未维护选项默认关合法，不入快照
+            continue  # 无 default = 该维度不动作
+        opt_type = cfg.get("type") or "toggle"
+        if opt_type == "toggle" and default == "关":
+            continue  # 开关关 = 页面默认、无动作，不入快照（多开关可叠加）
         if default not in valid:
             return error_json("BAD_OPTIONS",
                               f"选项 `{name}` 的默认 `{default}` 非法（可选：{'/'.join(valid)}）")

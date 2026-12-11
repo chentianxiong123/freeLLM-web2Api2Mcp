@@ -265,8 +265,9 @@ export interface PlatformModels {
   selector?: string
 }
 
-/** 某平台支持的一个选型（叠加开关）配置 */
+/** 某平台支持的一个选型维度配置（toggle=可叠加开关 / single=维度内互斥单选） */
 export interface PlatformOption {
+  type: 'toggle' | 'single'
   list: string[]
   default: string
   maintained: string[]
@@ -295,7 +296,7 @@ export const api = {
   /** 某平台支持的选型（叠加开关） */
   platformOptions: (key: string) => j<Record<string, PlatformOption>>(`/api/platforms/${key}/options`),
   /** 保存某平台支持的选型（叠加开关） */
-  savePlatformOptions: (key: string, options: { options: { name: string; list: string[]; default: string; maintained: string[] }[] }) =>
+  savePlatformOptions: (key: string, options: { options: { name: string; type: 'toggle' | 'single'; list: string[]; default: string; maintained: string[] }[] }) =>
     j<Record<string, PlatformOption>>(`/api/platforms/${key}/options`, json(options)),
   setEnabled: (platform: string, enabled: boolean) =>
     j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),

@@ -129,3 +129,61 @@ def test_global_pool_not_touched(tmp_path):
     if real.exists():
         d = json.loads(real.read_text(encoding="utf-8"))
         assert not any(v.get("consumer") == "t1" for v in d.values())
+
+
+def test_dimension_standardization():
+    """维度标准化：秘塔搜索范围为 single、商汤无假「视频理解」选项、禁用值禁设默认。"""
+    import subprocess
+    import sys
+    from pathlib import Path
+    code = """
+import json
+import core.config as c
+from core.mcp import _default_options
+
+m = c.platform_options("metaso")
+assert m["搜索范围"]["type"] == "single", m
+assert m["搜索范围"]["default"] == "全网"
+assert m["搜索范围"]["maintained"] == ["全网"]
+s = c.platform_options("sensetime")
+assert "视频理解" not in s, s
+assert set(s) == {"深度思考", "联网"} and all(v["type"] == "toggle" for v in s.values()), s
+models = c.platform_models("sensetime")
+assert models["list"] == ["SenseNova-V6.5-Pro", "SenseNova-V6.5-Video-Beta"]
+assert models["maintained"] == ["SenseNova-V6.5-Pro"]
+# single 进快照、toggle 关不进、toggle 开可叠加
+opts = _default_options("metaso")
+assert opts == {"搜索范围": "全网"}, opts
+opts = _default_options("sensetime")
+assert opts == {}, opts  # 当前两开关均关 → 空快照（页面默认）
+print("OK")
+"""
+    # 用子进程隔离真实配置读取（只读断言，不写真实文件）
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(Path(__file__).resolve().parent.parent),
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "OK" in r.stdout, r.stderr
+
+
+def test_disabled_value_cannot_be_default(tmp_path):
+    """后端兜底：当前模型/选型默认是禁用值 → 拒绝落盘（页面拦不住时也不行）。"""
+    import core.config as c
+    import pytest
+
+    data = tmp_path / "platforms.json"
+    data.write_bytes(c.PLATFORM_DATA.read_bytes())
+    orig = c.PLATFORM_DATA
+    try:
+        c.PLATFORM_DATA = data
+        with pytest.raises(ValueError):
+            c.save_platform_models("sensetime", {
+                "list": ["SenseNova-V6.5-Pro", "SenseNova-V6.5-Video-Beta"],
+                "default": "SenseNova-V6.5-Video-Beta",
+                "maintained": ["SenseNova-V6.5-Pro"], "meta": {},
+            })
+        with pytest.raises(ValueError):
+            c.save_platform_options("metaso", {"options": [{
+                "name": "搜索范围", "type": "single",
+                "list": ["全网", "文库"], "default": "文库", "maintained": ["全网"],
+            }]})
+    finally:
+        c.PLATFORM_DATA = orig
