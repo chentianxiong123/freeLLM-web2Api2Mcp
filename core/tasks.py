@@ -93,5 +93,59 @@ def task_log(limit: int = 0, status: str = "") -> list[dict]:
     return rows[:limit] if limit > 0 else rows
 
 
+_SORT_FIELDS = {"ts", "duration_ms"}
+
+
+def query_tasks(page: int = 1, page_size: int = 50, *, status: str = "",
+                platform: str = "", q: str = "", since: float = 0,
+                sort: str = "ts", order: str = "desc") -> dict:
+    """管理面板分页查询：筛选/搜索/排序都在服务端，返回当前页 + 总数 + 全局统计。
+
+    - page/page_size：1 起；page_size 上限 200
+    - status/platform：精确过滤（空=全部）
+    - q：关键词，匹配 consumer/client_name/platform/model/error/url
+    - since：只看 ts >= since 的记录（前端「时间范围」用）
+    - sort=ts|duration_ms，order=asc|desc（默认最新在前）
+    - stats/options 始终基于**全部日志**，不受当前筛选影响
+    """
+    page = max(1, int(page or 1))
+    page_size = min(200, max(1, int(page_size or 50)))
+    with _LOG_LOCK:
+        all_rows = list(_LOG)
+    total_all = len(all_rows)
+    err_all = sum(1 for r in all_rows if r.get("status") == "error")
+    platforms = sorted({r.get("platform", "") for r in all_rows if r.get("platform")})
+    statuses = sorted({r.get("status", "") for r in all_rows if r.get("status")})
+
+    rows = all_rows
+    if status:
+        rows = [r for r in rows if r.get("status") == status]
+    if platform:
+        rows = [r for r in rows if r.get("platform") == platform]
+    if since:
+        rows = [r for r in rows if float(r.get("ts") or 0) >= since]
+    if q:
+        needle = q.lower()
+        def _hit(r: dict) -> bool:
+            return needle in " ".join(str(r.get(k) or "") for k in
+                                       ("consumer", "client_name", "platform", "model", "error", "url")).lower()
+        rows = [r for r in rows if _hit(r)]
+    field = sort if sort in _SORT_FIELDS else "ts"
+    rows = sorted(rows, key=lambda r: float(r.get(field) or 0), reverse=(order != "asc"))
+    total = len(rows)
+    pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, pages)
+    start = (page - 1) * page_size
+    return {
+        "items": rows[start:start + page_size],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "pages": pages,
+        "stats": {"total": total_all, "error": err_all, "done": total_all - err_all},
+        "options": {"platforms": platforms, "statuses": statuses},
+    }
+
+
 # 启动时加载历史日志（必须在 _LOG 定义之后）
 _load_log()

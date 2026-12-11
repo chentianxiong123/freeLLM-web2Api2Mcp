@@ -6,6 +6,7 @@ import { applyAppearance } from '@/lib/appearance'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import LoginStateDialog from '@/components/LoginStateDialog'
 
 export default function SettingsPanel({ refresh }: { refresh: () => void }) {
@@ -73,13 +74,13 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
           <p className="mt-2 text-xs text-muted-foreground">{t('settings.passwordHint')}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <label className="text-sm">{t('settings.mcpAuth')}</label>
-            <select
-              className="h-9 rounded-md border bg-background px-2 text-sm"
+            <Select
+              
               value={s?.mcp_auth || 'off'}
               onChange={(e) => save({ mcp_auth: e.target.value })}>
               <option value="off">{t('common.off') || '关闭'}</option>
               <option value="on">{t('common.on') || '开启'}</option>
-            </select>
+            </Select>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">{t('settings.mcpAuthHint')}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -99,11 +100,11 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
         </CardTitle></CardHeader>
         <CardContent>
           {s && <><div className="flex flex-wrap items-center gap-2">
-            <select className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+            <Select 
               value={s.host || '127.0.0.1'} onChange={(e) => setS({ ...s, host: e.target.value })}>
               <option value="127.0.0.1">{t('settings.local')}</option>
               <option value="0.0.0.0">{t('settings.all')}</option>
-            </select>
+            </Select>
             <Input type="number" className="h-9 w-28" value={num(s.port, 8789)}
               onChange={(e) => setS({ ...s, port: Number(e.target.value) })} />
             <Button variant="outline" className="gap-1.5"
@@ -121,20 +122,20 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
         </CardTitle></CardHeader>
         <CardContent>
           <div className="flex items-center gap-2">
-            <select className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+            <Select 
               value={browser} onChange={(e) => setBrowser(e.target.value)}>
               {browsers.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+            </Select>
             <Button variant="outline" onClick={async () => { await api.setBrowser(browser); refresh() }}>
               {t('settings.switch')}
             </Button>
           </div>
           {s && <div className="mt-4 flex flex-wrap items-center gap-2">
-            <select className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+            <Select 
               value={s.mode} onChange={(e) => setS({ ...s, mode: e.target.value })}>
               <option value="persistent">{t('settings.persistent')}</option>
               <option value="cdp">{t('settings.cdp')}</option>
-            </select>
+            </Select>
             <Input className="w-[220px]" placeholder={t('settings.cdpAddr')} value={s.cdp}
               onChange={(e) => setS({ ...s, cdp: e.target.value })} />
             <label className="flex items-center gap-2 text-sm">
@@ -207,21 +208,21 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
         <CardContent>
           {s && <div className="flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-sm">{t('settings.theme')}
-              <select className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+              <Select 
                 value={s.theme || 'system'}
                 onChange={(e) => save({ theme: e.target.value as Settings['theme'] })}>
                 <option value="light">{t('settings.light')}</option>
                 <option value="dark">{t('settings.dark')}</option>
                 <option value="system">{t('settings.systemTheme')}</option>
-              </select>
+              </Select>
             </label>
             <label className="flex items-center gap-2 text-sm">{t('settings.language')}
-              <select className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+              <Select 
                 value={s.language || 'zh-CN'}
                 onChange={(e) => save({ language: e.target.value as Settings['language'] })}>
                 <option value="zh-CN">{t('settings.zhCN')}</option>
                 <option value="en">{t('settings.en')}</option>
-              </select>
+              </Select>
             </label>
             <span className="text-xs text-muted-foreground">{t('settings.instant')}</span>
           </div>}

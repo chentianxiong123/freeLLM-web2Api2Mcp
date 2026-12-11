@@ -201,6 +201,28 @@ export interface TaskLog {
   url?: string
 }
 
+/** 任务分页响应（服务端筛选/搜索/排序/分页） */
+export interface TaskPage {
+  items: TaskLog[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+  stats: { total: number; error: number; done: number }
+  options: { platforms: string[]; statuses: string[] }
+}
+
+export interface TaskQuery {
+  page?: number
+  pageSize?: number
+  status?: string
+  platform?: string
+  q?: string
+  since?: number
+  sort?: 'ts' | 'duration_ms'
+  order?: 'asc' | 'desc'
+}
+
 /** 平台级 cookie 明细（细颗粒度登录态面板） */
 export interface PlatformCookieInfo {
   platform: string
@@ -281,7 +303,18 @@ export const api = {
     j<ArchiveRecord[]>('/api/archive/records?platform=' + encodeURIComponent(platform) + '&limit=' + limit),
   archiveExport: (platform: string, format: string) =>
     j<string>('/api/archive/export?platform=' + encodeURIComponent(platform) + '&format=' + format),
-  tasks: (limit = 200, status = '') => j<TaskLog[]>(`/api/tasks?limit=${limit}` + (status ? `&status=${encodeURIComponent(status)}` : '')),
+  tasks: (query: TaskQuery = {}) => {
+    const p = new URLSearchParams()
+    p.set('page', String(query.page ?? 1))
+    p.set('page_size', String(query.pageSize ?? 50))
+    if (query.status) p.set('status', query.status)
+    if (query.platform) p.set('platform', query.platform)
+    if (query.q?.trim()) p.set('q', query.q.trim())
+    if (query.since) p.set('since', String(query.since))
+    if (query.sort) p.set('sort', query.sort)
+    if (query.order) p.set('order', query.order)
+    return j<TaskPage>(`/api/tasks?${p.toString()}`)
+  },
   // 细颗粒度：per-platform 登录态
   statePlatforms: () => j<{ ok: boolean; platforms: PlatformCookieInfo[] }>('/api/state/platforms'),
   exportPlatform: (key: string) =>

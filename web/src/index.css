@@ -57,4 +57,8 @@
     font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
   }
+  /* 原生 select 全局兜底：让浏览器按当前主题渲染选项层（深色模式不串白底） */
+  :root { color-scheme: light; }
+  .dark { color-scheme: dark; }
+  select option { background-color: hsl(var(--popover)); color: hsl(var(--popover-foreground)); }
 }

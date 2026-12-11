@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 interface Props {
@@ -243,14 +244,13 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
             {t('login.vaultHint')}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+            <Select
               value={vaultKey}
               onChange={(e) => { setVaultKey(e.target.value); loadVaults(e.target.value) }}
             >
               <option value="">{t('login.vaultPick')}</option>
               {plats.map((p) => <option key={p.platform} value={p.platform}>{p.name || p.platform}</option>)}
-            </select>
+            </Select>
             <Input
               className="h-9 w-40"
               placeholder={t('login.vaultNamePh')}

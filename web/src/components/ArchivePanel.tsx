@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, type ArchiveJob, type ArchiveRecord, type GateStatus } from '@/lib/api'
 import { t, useLang } from '@/lib/i18n'
@@ -90,13 +91,12 @@ export default function ArchivePanel({ gate, refresh }: Props) {
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-sm">
               <div className="mb-1 text-xs text-muted-foreground">{t('archive.platform')}</div>
-              <select
-                className="h-9 rounded-md border bg-background px-2 text-sm"
+              <Select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value)}>
                 {platforms.length === 0 && <option value="">{t('archive.noPlatform')}</option>}
                 {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
+              </Select>
             </label>
             <label className="text-sm">
               <div className="mb-1 text-xs text-muted-foreground">{t('archive.limit')}</div>

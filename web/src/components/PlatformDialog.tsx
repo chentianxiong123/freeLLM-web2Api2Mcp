@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 
 interface Props {
   platform: Platform | null
@@ -369,13 +370,12 @@ export default function PlatformDialog({ platform, open, onOpenChange, refresh }
                         : x))
                     }}
                   />
-                  <select
-                    className="h-7 rounded-md border bg-background px-1 text-xs"
+                  <Select className="h-7 px-1 text-xs"
                     value={o.default}
                     onChange={(e) => saveOptions(optRows.map((x) => x.name === o.name ? { ...x, default: e.target.value } : x))}
                   >
                     {o.list.map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
+                  </Select>
                   <span className="text-[10px] text-muted-foreground">{t('plat.default')}</span>
                   <div className="flex items-center gap-1.5">
                     {o.list.map((v) => {

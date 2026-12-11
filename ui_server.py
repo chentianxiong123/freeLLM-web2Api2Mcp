@@ -660,9 +660,11 @@ def api_scheduler_status() -> dict:
 
 
 @app.get("/api/tasks")
-def api_tasks(limit: int = 200, status: str = "") -> list[dict]:
-    """任务记录（管理面板）：默认最近 200 条；?status=error 只看失败。"""
-    return tasks.task_log(limit=limit, status=status)
+def api_tasks(page: int = 1, page_size: int = 50, status: str = "", platform: str = "",
+              q: str = "", since: float = 0, sort: str = "ts", order: str = "desc") -> dict:
+    """任务记录分页查询（管理面板）：筛选/搜索/排序/分页都在服务端。"""
+    return tasks.query_tasks(page, page_size, status=status, platform=platform,
+                              q=q, since=since, sort=sort, order=order)
 
 
 # ---------------------------------------------------------------------------

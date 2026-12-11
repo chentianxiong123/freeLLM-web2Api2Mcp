@@ -76,3 +76,42 @@ def test_record_usage_skips_empty(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "USAGE_FILE", tmp_path / "usage.json")
     record_usage("metaso", {"platform": "metaso", "messages": []})
     assert not A.USAGE_FILE.exists()
+
+
+def test_query_tasks_pagination_and_filters():
+    """任务分页查询：分页/状态/平台/关键词/排序/统计都在服务端。"""
+    import core.tasks as T
+
+    saved = list(T._LOG)
+    try:
+        T._LOG.clear()
+        for i in range(5):
+            T._LOG.append({
+                "task_id": f"t{i}", "platform": "metaso" if i % 2 == 0 else "sensetime",
+                "status": "done" if i % 2 == 0 else "error",
+                "ts": 1000.0 + i, "duration_ms": (i + 1) * 100,
+                "consumer": f"tok-{i}", "client_name": "pi" if i == 3 else "",
+                "model": "深入", "error": "boom" if i % 2 else "", "url": "",
+            })
+        r = T.query_tasks(page=2, page_size=2)
+        assert r["total"] == 5 and r["pages"] == 3 and r["page"] == 2
+        assert [x["task_id"] for x in r["items"]] == ["t2", "t1"]  # 默认最新在前
+        assert r["stats"] == {"total": 5, "error": 2, "done": 3}
+        assert r["options"]["platforms"] == ["metaso", "sensetime"]
+
+        r = T.query_tasks(status="error", platform="sensetime")
+        assert [x["task_id"] for x in r["items"]] == ["t3", "t1"]
+
+        r = T.query_tasks(q="PI")  # 关键词大小写不敏感，匹配 client_name
+        assert [x["task_id"] for x in r["items"]] == ["t3"]
+
+        r = T.query_tasks(sort="duration_ms", order="asc", page_size=2)
+        assert [x["task_id"] for x in r["items"]] == ["t0", "t1"]
+
+        r = T.query_tasks(since=1003.0)
+        assert r["total"] == 2
+
+        r = T.query_tasks(page=99, page_size=2)  # 越界页回落最后一页
+        assert r["page"] == 3
+    finally:
+        T._LOG[:0] = saved
