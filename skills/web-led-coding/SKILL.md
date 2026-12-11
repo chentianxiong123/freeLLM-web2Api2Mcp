@@ -41,7 +41,7 @@ description: |
 
 ```
 0. list_web_llms()          → 看有哪些已启用**平台**（MCP 只选供应商，不暴露模型/选型清单）
-1. aiweb2mcp_handshake(platform)  → 拿专属 token（整个任务复用它，不要重复握手）
+1. aiweb2mcp_handshake(platform, client_name="pi")  → 拿专属 token（自报客户端名，整个任务复用它，不要重复握手）
 2. 进入支配循环，每轮 webchat 都传同一个 token（续接，上下文不丢）
 ```
 
