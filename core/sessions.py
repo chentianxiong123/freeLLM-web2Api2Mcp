@@ -1,12 +1,15 @@
 """持久化会话池：consumer(token) → 绑定的上游会话，落盘。
 
-**一个 token = 一个 (平台, 模式) = 一个上游会话**，握手时定死，终身复用。
+**一个 token = 一个 (平台, 模式, 选型快照) = 一个上游会话**，握手时定死，终身复用。
+控制台后来改默认，只影响新握手，不回写已有 token（上游会话中途未必能切模式）。
 
 键就是 consumer 本身（不再是 consumer+槽）：
-    {consumer: {consumer, platform, model, cid, url, title,
+    {consumer: {consumer, platform, model, options, cid, url, title,
                 calls, created_at, last_used}}
     - platform : 握手时选定的上游平台（定死）
-    - model    : 握手时选定的模式（定死；平台不支持模式时为 ""）
+    - model    : 握手时按控制台默认定死的模式（定死；平台不支持模式时为 ""）
+    - options  : 握手时控制台选型默认的快照 {名: 值}（定死；老会话无此字段时
+                 首次 webchat 按当前默认补冻结，之后同样不变）
     - cid      : 上游会话 id（从 URL 提取）
     - url      : 上游会话真实 URL（续接直接 goto，不靠模板反推）
     - title    : 会话标题/简介（从首轮提问生成，可编辑）
@@ -16,7 +19,7 @@
     归档落盘时按 platform 累加，运行时零记账。
 
 **为什么键只有 consumer**：模式在会话中途可能切不了（平台限制），
-所以「平台+模式」是会话的一部分，跟 token 一起定死。
+所以「平台+模式+选型」是会话的一部分，跟 token 一起定死。
 """
 
 from __future__ import annotations
@@ -64,6 +67,13 @@ class SessionPool:
         e = self.get(consumer) or {}
         return e.get("platform", ""), e.get("model", "")
 
+    def options_snapshot(self, consumer: str) -> dict | None:
+        """token 绑定的选型快照；无绑定/老会话未冻结返回 None（调用方决定是否补冻结）。"""
+        e = self.get(consumer) or {}
+        if "options" not in e:
+            return None
+        return dict(e.get("options") or {})
+
     def list(self) -> list[dict]:
         with self._lock:
             out = []
@@ -77,12 +87,14 @@ class SessionPool:
     def bind(
         self, consumer: str, platform: str, model: str = "",
         cid: str = "", url: str = "", title: str = "", client_name: str = "",
+        options: dict | None = None,
         *, count: bool = True,
     ) -> dict:
         """写 token 的绑定 + 会话内容。
 
-        platform/model 是握手时定死的；再次 bind 不会改它们。
-        会话表只存绑定关系（platform/model/cid/url/title + calls），
+        platform/model/options 是握手快照，定死不变：续接复 bind 不传
+        options（None）= 保留原快照；显式传 dict 才替换（仅握手/老会话补冻结用）。
+        会话表只存绑定关系（platform/model/options/cid/url/title + calls），
         **不累积 token** —— 用量统计已迁到归档（core/archive.py）。
         """
         with self._lock:
@@ -91,6 +103,8 @@ class SessionPool:
                 "consumer": consumer,
                 "platform": platform or prev.get("platform", ""),
                 "model": model if model else prev.get("model", ""),
+                # 选型快照：None=保留原值（续接不改）；dict（含空）=显式替换（握手定死/补冻结）
+                "options": dict(options) if options is not None else dict(prev.get("options") or {}),
                 "cid": cid,
                 "url": url,
                 "title": title or prev.get("title", ""),

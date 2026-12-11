@@ -13,6 +13,12 @@ interface Props {
 
 export default function SessionsPanel({ sessions, plats: _plats, refresh }: Props) {
   useLang()
+  const bindingText = (s: Session) => {
+    const opts = Object.entries(s.options ?? {})
+    const parts = [s.model || '—', ...opts.map(([k, v]) => `${k}=${v}`)]
+    return parts.join(' · ')
+  }
+  const optText = (s: Session) => Object.entries(s.options ?? {}).map(([k, v]) => `${k}=${v}`).join('，')
   return (
     <div className="space-y-5">
       <Card>
@@ -29,7 +35,9 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                 <TableHead>{t('sessions.colTitle')}</TableHead>
                 <TableHead>{t('sessions.colToken')}</TableHead>
                 <TableHead>{t('sessions.colPlatform')}</TableHead>
+                <TableHead>{t('sessions.colBinding')}</TableHead>
                 <TableHead>{t('sessions.colRounds')}</TableHead>
+                <TableHead>{t('sessions.colCreated')}</TableHead>
                 <TableHead>{t('sessions.colLastUsed')}</TableHead>
                 <TableHead>{t('sessions.colActions')}</TableHead>
               </TableRow>
@@ -37,7 +45,7 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
             <TableBody>
               {sessions.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                     {t('sessions.empty')}
                   </TableCell>
                 </TableRow>
@@ -58,9 +66,16 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                     )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    {s.platform}{s.model ? ` / ${s.model}` : ''}
+                    {s.platform}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap" title={`${s.platform} / ${bindingText(s)}`}>
+                    <span className="font-medium">{s.model || '—'}</span>
+                    {optText(s) && <span className="ml-1.5 text-xs text-muted-foreground">{optText(s)}</span>}
                   </TableCell>
                   <TableCell className="tabular-nums">{s.rounds ?? s.calls ?? 0}</TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">
+                    {s.created_at ? new Date(s.created_at * 1000).toLocaleString() : '—'}
+                  </TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">
                     {new Date(s.last_used * 1000).toLocaleString()}
                   </TableCell>

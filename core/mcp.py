@@ -76,15 +76,19 @@ async def aiweb2mcp_handshake(
         avail = ", ".join(providers) or "（无）"
         return f"错误：未知平台 `{platform}`。可用平台：{avail}"
 
-    # 模型/选型由控制台配置（default），MCP 只选供应商；不在此暴露清单
+    # 模型/选型由控制台配置（default），MCP 只选供应商；不在此暴露清单。
+    # 握手时把当前默认**快照**进会话池：之后改控制台默认不影响已绑定 token。
     p = providers[platform]
     model = (p.models or {}).get("default", "")
+    opts = _default_options(platform)
+    if isinstance(opts, str):
+        return opts  # 控制台选型配置非法/未维护 → 明确报错，不签发坏绑定
 
     client = _reported_client(ctx, client_name)
     token = f"{client}-{uuid.uuid4().hex[:8]}"
 
-    # 绑定定死：平台 + 模式 + 会话（此刻会话还是空的，第一次 webchat 时填 cid/url）
-    pool.bind(token, platform, model, count=False, client_name=client)
+    # 绑定定死：平台 + 模式 + 选型快照 + 会话（此刻会话还是空的，第一次 webchat 时填 cid/url）
+    pool.bind(token, platform, model, count=False, client_name=client, options=opts)
     mdesc = f" / 模式「{model}」" if model else ""
     return (
         f"你的专属 token：`{token}`\n\n"
@@ -128,6 +132,25 @@ def _client_name(ctx: Context | None) -> str:
     return "anon"
 
 
+def _bound_options(pool, token: str, platform: str):
+    """该 token 实际走的选型：优先握手快照；老会话无快照时按当前控制台默认补冻结。
+
+    返回 dict 或错误 JSON 字符串（补冻结配置非法时）。
+    """
+    snap = pool.options_snapshot(token)
+    if snap is not None:
+        return snap
+    opts = _default_options(platform)
+    if isinstance(opts, str):
+        return opts
+    entry = pool.get(token) or {}
+    pool.bind(token, platform, entry.get("model", ""),
+              entry.get("cid", ""), entry.get("url", ""),
+              entry.get("title", ""), entry.get("client_name", ""),
+              options=opts, count=False)
+    return opts
+
+
 @mcp.tool()
 @mcp_error_contract
 async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
@@ -152,8 +175,8 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
             "NOT_BOUND",
             "这个 token 没有绑定上游。请调用 "
             "`aiweb2mcp_handshake(platform=\"<key>\")` 重新握手拿新 token。")
-    # 选项 = 控制台配置的默认（MCP 不再让 AI 选）
-    opts = _default_options(platform)
+    # 选项 = 握手时冻结的快照（控制台后来改默认不影响已绑定 token）
+    opts = _bound_options(pool, token, platform)
     if isinstance(opts, str):
         return opts  # 未维护/非法 → 错误 JSON
     # 绑定的上游冷却中：明确提示，不硬闯（等它恢复）
@@ -187,7 +210,7 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
     platform, model = pool.binding(token)
     if not platform:
         return error_json("NOT_BOUND", "token 没有绑定，请重新握手")
-    opts = _default_options(platform)
+    opts = _bound_options(pool, token, platform)
     if isinstance(opts, str):
         return opts
     if scheduler.cooldown.is_cooling(platform):
@@ -223,6 +246,8 @@ def _default_options(platform: str) -> dict | str:
 
     校验：default 在 list 里、且维护（maintained）。配置 default 未维护/非法
     → 返回错误 JSON（不静默跑偏：配置错了要让人知道）。无 default = 该选项不动作。
+    特例「关」：商汤页面默认关、目标关无需动作，且未维护的选项（如视频理解）
+    默认关是合法的——跳过校验且不入快照（快照只存需要点开的项）。
     """
     providers = load_providers()
     p = providers.get(platform)
@@ -233,6 +258,8 @@ def _default_options(platform: str) -> dict | str:
         default = cfg.get("default") or ""
         if not default:
             continue  # 无 default = 默认不动作
+        if default == "关":
+            continue  # 页面默认关、无需动作；未维护选项默认关合法，不入快照
         if default not in valid:
             return error_json("BAD_OPTIONS",
                               f"选项 `{name}` 的默认 `{default}` 非法（可选：{'/'.join(valid)}）")

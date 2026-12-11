@@ -833,7 +833,7 @@ class SenseTimeDriver(AsyncWebDriver):
         """商汤选项开关（深度思考/联网）：点 `[class*='chatTypeSelector']` 对应项。
 
         选项是页面级 toggle，不是会话级。默认状态 = 页面默认（关），
-        options 传空就跳过（用默认）。未维护的选项（视频理解）已在 mcp 层报错，到不了这里。
+        options 传空就跳过（用默认）。未维护选项选「开」已在 mcp 层报错；选「关」不入快照，到不了这里。
         """
         if not options:
             return

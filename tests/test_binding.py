@@ -38,6 +38,23 @@ def test_bind_keeps_session_on_rebind(tmp_path):
     assert e["model"] == "深入"
 
 
+def test_options_snapshot_frozen_at_handshake(tmp_path):
+    """选型快照语义：握手冻结；续接复 bind 不传 options 不清空；显式传才替换。"""
+    p = sessions_mod.SessionPool(tmp_path / "sessions.json")
+    p.bind("t1", "sensetime", "Pro", count=False, options={"联网": "开", "深度思考": "关"})
+    assert p.options_snapshot("t1") == {"联网": "开", "深度思考": "关"}
+    # 续接复 bind（async_ask 的完成回写不带 options）→ 快照保留，不被当前默认覆盖
+    p.bind("t1", "sensetime", "Pro", "cid1", "https://x/1")
+    assert p.options_snapshot("t1") == {"联网": "开", "深度思考": "关"}
+    # 老会话无快照 → None（调用方据此补冻结）
+    p.bind("t2", "sensetime", "Pro", count=False)
+    assert p.options_snapshot("t2") == {}
+    assert p.options_snapshot("nope") is None
+    # 显式传 dict（补冻结）才替换
+    p.bind("t2", "sensetime", "Pro", count=False, options={"联网": "关"})
+    assert p.options_snapshot("t2") == {"联网": "关"}
+
+
 def test_bind_not_a_call(tmp_path):
     """握手绑定不算一次调用（calls 不增）。"""
     p = sessions_mod.SessionPool(tmp_path / "sessions.json")

@@ -88,6 +88,8 @@ export interface Session {
   platform: string
   /** 绑定的模式（握手时定死；平台无模式概念时为空） */
   model: string
+  /** 绑定的选型快照（握手时按控制台默认定死，如 {联网:'开'}；老会话可能缺失） */
+  options?: Record<string, string>
   cid: string
   url: string
   /** 会话标题/简介（首轮提问自动生成） */
