@@ -42,8 +42,8 @@
 - **MCP 工具（6 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat` / `webchat_detailed`
   / `aiweb2mcp_unbind` / `aiweb2mcp_list_tokens`
 - **握手定死上游**：一个 token = 一个 (平台, 模式) = 一个持久会话，终身复用
-- **模型/选项全列**：`list_web_llms` 全列含**未维护占位**（选中明确报错，不静默跑偏）；
-  选项（商汤 深度思考/联网/视频理解）带 `maintained` 标记
+- **模型/选型由控制台配，MCP 只选供应商**：`list_web_llms` 只返回平台；模型/选型的
+  `list`/`default`/`maintained` 在控制台配（禁用项 = 未维护，选中会报错，不静默跑偏）
 - **归档 schema v1（冻结）**：每会话一个 JSON + `state.json` 增量去重；`iter_sessions`
   流式契约（秘塔 API 路线 / 商汤 DOM 路线），平台适配器对外模拟标准契约
 - **web 主导写代码 skill**：`skills/web-led-coding/`（大模型主导、小模型执行、激活式）
@@ -107,7 +107,7 @@ cd web && pnpm install && pnpm build && cd ..
 ```
 
 控制面板可调：浏览器类型、persistent/cdp、CDP 地址、提问间隔、**超时**、
-无头模式、平台启停、模型/选项列表、登录态。
+无头模式、平台启停、模型/选型配置（default / maintained，未勾选=禁用项）、登录态。
 
 > ⚠️ **不建议 Docker 部署**：容器里 Xvfb 无真 GPU（WebGL=SwiftShader 暴露自动化指纹）、
 > 登录窗口看不见要额外 VNC/X11 转发、通知发不出来。仓库里的
@@ -118,8 +118,9 @@ cd web && pnpm install && pnpm build && cd ..
 
 ## MCP 接入（三步）
 
-1. `list_web_llms()` —— 看有哪些**已启用**上游
-2. `aiweb2mcp_handshake(platform="metaso", model="简洁")` —— 选定上游，拿 token
+1. `list_web_llms()` —— 看有哪些**已启用**上游（只供应商，不暴露模型/选型清单）
+2. `aiweb2mcp_handshake(platform="metaso")` —— 选定上游，拿 token
+   （模型/选型用控制台配的默认，**不用 AI 指定**）
 3. `webchat(prompt="...", token="<上一步的token>")` —— 提问；**整个对话复用同一个 token**
    （重新握手 = 新会话 = 上下文重来）
 

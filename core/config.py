@@ -62,8 +62,15 @@ class Provider:
     logged_in_selector: str = ""
     logged_out_selector: str = ""
     answer_selector: str = ""
-    models: dict = field(default_factory=dict)  # 模型/模式列表+切换（如秘塔 简洁/深入）
-    options: dict = field(default_factory=dict)  # 叠加在模型上的开关/范围（如商汤 深度思考/联网）
+    # ── 能力选择：两个维度，严格不混（见 docs/platform-models-paradigm.md）──
+    # 模型（model）= 主体能力档：决定「用哪档能力回答」。一平台多档，同一时刻只有一个生效
+    #   → 互斥单选。如秘塔 简洁/深入/深度研究；商汤 SenseNova-V6.5-Pro/-Video-Beta。
+    # 选型（option）= 叠加在模型上的开关/范围：附加能力，不改变档位。
+    #   → 可组合多选（可开可关）。如商汤 深度思考/联网/视频理解。
+    # 禁用项（disabled）= 未维护的模型或选型：列出来占位（控制台看得见），但不可选；
+    #   选中 → 明确报 NOT_MAINTAINED，不静默跑偏。禁用判定 = 不在 `maintained` 列表里。
+    models: dict = field(default_factory=dict)  # 能力档（互斥单选）：list / default / maintained / selector
+    options: dict = field(default_factory=dict)  # 叠加开关（可组合多选）：list / default / maintained / selector
     # -- 思考区 / 引用来源（对齐 OpenAI 协议的 reasoning + 检索注入）--
     # 思考区：容器选择器（折叠+展开都算）；toggle 空=不需展开（默认展开）
     thinking_selector: str = ""
@@ -135,9 +142,11 @@ def platform_models(key: str) -> dict:
     """某平台支持的模式（模型）配置：{list, default, meta, selector}。"""
     p = get_provider(key)
     m = p.models or {}
+    # maintained 缺省 = 全维护（兼容秘塔等未显式声明的平台）
     return {
         "list": list(m.get("list") or []),
         "default": m.get("default") or "",
+        "maintained": list(m.get("maintained") or m.get("list") or []),
         "meta": dict(m.get("meta") or {}),
         "selector": m.get("selector") or "",
     }
@@ -175,15 +184,77 @@ def save_platform_models(key: str, models: dict) -> dict:
     default = str(models.get("default") or "")
     if default not in names:
         default = names[0]
+    # maintained：取入参；**不传 = 保留原值**（roundtrip 字节级还原，不擅自"全维护"）。
+    # 原值也没有 → 回退全维护（不写空，避免"未维护=禁用项"语义凭空消失）。
+    maintained = [str(x).strip() for x in (models.get("maintained") or []) if str(x).strip()]
+    if not maintained:
+        maintained = list(old.get("maintained") or [])
     raw[key]["models"] = {
         "list": names,
         "default": default,
+        "maintained": maintained or names,
         "selector": old.get("selector", ""),   # 驱动配置，UI 不改
         "meta": meta_out,
     }
     _write_platforms(raw)
     reload_providers()
     return platform_models(key)
+
+
+def platform_options(key: str) -> dict:
+    """某平台支持的选型（叠加开关）配置：{name: {list, default, maintained, selector}}。"""
+    p = get_provider(key)
+    o = p.options or {}
+    out = {}
+    for name, cfg in o.items():
+        out[name] = {
+            "list": list(cfg.get("list") or []),
+            "default": cfg.get("default") or "",
+            "maintained": list(cfg.get("maintained") or []),
+            "selector": cfg.get("selector") or "",
+        }
+    return out
+
+
+def save_platform_options(key: str, options: dict) -> dict:
+    """保存某平台的选型（叠加开关）配置，写回 tutor_platforms_data.json。
+
+    UI 只改 name / list / default / maintained；selector 是驱动配置，原样保留。
+    options 空 = 该平台无选型概念 → 写回 options: null。
+    """
+    raw = json.loads(PLATFORM_DATA.read_text(encoding="utf-8"))
+    if key not in raw:
+        raise KeyError(f"未知平台: {key}")
+    old = raw[key].get("options") or {}
+    items = options.get("options") or []
+    new_options = {}
+    for it in items:
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        valid = [str(x).strip() for x in (it.get("list") or []) if str(x).strip()]
+        if not valid:
+            continue
+        if len(set(valid)) != len(valid):
+            raise ValueError(f"选型「{name}」值重复")
+        default = str(it.get("default") or "")
+        if default and default not in valid:
+            raise ValueError(f"选型「{name}」默认 `{default}` 不在可选 {valid} 里")
+        maintained = [str(x).strip() for x in (it.get("maintained") or []) if str(x).strip()]
+        old_cfg = old.get(name) or {}
+        new_options[name] = {
+            "list": valid,
+            "default": default,
+            "maintained": maintained,
+            "selector": old_cfg.get("selector", ""),  # 驱动配置，UI 不改
+        }
+    if not new_options:
+        raw[key].pop("options", None)
+    else:
+        raw[key]["options"] = new_options
+    _write_platforms(raw)
+    reload_providers()
+    return platform_options(key)
 
 
 

@@ -40,8 +40,8 @@ description: |
 ## 准备（一轮任务开始，只做一次）
 
 ```
-0. list_web_llms()          → 看有哪些已启用平台/模型
-1. aiweb2mcp_handshake(platform, model)  → 拿专属 token（整个任务复用它，不要重复握手）
+0. list_web_llms()          → 看有哪些已启用**平台**（MCP 只选供应商，不暴露模型/选型清单）
+1. aiweb2mcp_handshake(platform)  → 拿专属 token（整个任务复用它，不要重复握手）
 2. 进入支配循环，每轮 webchat 都传同一个 token（续接，上下文不丢）
 ```
 

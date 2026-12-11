@@ -188,7 +188,8 @@
   "models": {
    "list": [
     "简洁",
-    "深入"
+    "深入",
+    "深度研究"
    ],
    "default": "深入",
    "selector": "[class*='meta-model-tab' i] button:has-text('{model}')",
@@ -200,8 +201,16 @@
     "深入": {
      "desc": "平衡，默认模式",
      "speed": "medium"
+    },
+    "深度研究": {
+     "desc": "长文档/研究报告（未维护·禁用项）",
+     "speed": "slow"
     }
-   }
+   },
+   "maintained": [
+    "简洁",
+    "深入"
+   ]
   },
   "thinking_selector": "div.reasoning",
   "thinking_toggle_selector": "[class*=\"thinking-container\" i] button:has-text(\"思考了\")",

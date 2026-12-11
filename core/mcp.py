@@ -48,13 +48,11 @@ mcp = MCPServer(
 async def aiweb2mcp_handshake(
     ctx: Context,
     platform: str = "",
-    model: str = "",
 ) -> str:
-    """选定一个上游 AI，拿到专属 token（整个对话复用它，不要重复握手）。
+    """选定一个上游 AI（只选供应商），拿到专属 token（整个对话复用它，不要重复握手）。
 
     Args:
         platform: 平台 key（先调 list_web_llms() 看已启用有哪些）。选定后定死。
-        model: 该平台的模式，空 = 平台默认。也定死。
 
     Returns:
         你的专属 token + 使用说明。失败时返回 `{"error": ...}`，看返回判断。
@@ -69,29 +67,15 @@ async def aiweb2mcp_handshake(
         return (
             "错误：必须指定要用的上游平台。\n\n"
             f"可用平台：\n{avail}\n\n"
-            "调用 `aiweb2mcp_handshake(platform=\"<key>\", model=\"\")` 重来。"
+            "调用 `aiweb2mcp_handshake(platform=\"<key>\")` 重来。"
         )
     if platform not in providers:
         avail = ", ".join(providers) or "（无）"
         return f"错误：未知平台 `{platform}`。可用平台：{avail}"
 
-    # 校验模式：该平台真的支持这个模式吗
+    # 模型/选型由控制台配置（default），MCP 只选供应商；不在此暴露清单
     p = providers[platform]
-    mcfg = p.models or {}
-    models = list(mcfg.get("list") or [])
-    maintained = list(mcfg.get("maintained") or models)
-    if model and models and model not in models:
-        return (
-            f"错误：平台 `{platform}` 不支持模式 `{model}`。"
-            f"可用模式：{', '.join(models) or '（无）'}"
-        )
-    # 未维护的模式：列出但不可执行（不静默跑偏）
-    if model and model in models and model not in maintained:
-        return error_json("NOT_MAINTAINED",
-                         f"模式「{model}」未维护（平台 {p.name or platform}）。"
-                         f"可用模式：{', '.join(maintained) or '（无）'}")
-    if not model:
-        model = (p.models or {}).get("default", "")
+    model = (p.models or {}).get("default", "")
 
     client = _client_name(ctx)
     token = f"{client}-{uuid.uuid4().hex[:8]}"
@@ -124,13 +108,12 @@ def _client_name(ctx: Context | None) -> str:
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
+async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
     """向选定好的上游 AI 提问（传同一个 token 延续上下文）。
 
     Args:
         prompt: 提问内容。
         token: 握手拿到的专属 token，每轮传同一个（不要重新握手）。
-        options: 选项开关，形如 `联网=开,深度思考=关`，不传 = 平台默认。
 
     Returns:
         模型回答文本。失败时返回 `{"error": ...}`，看返回判断。
@@ -146,9 +129,9 @@ async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "")
         return error_json(
             "NOT_BOUND",
             "这个 token 没有绑定上游。请调用 "
-            "`aiweb2mcp_handshake(platform=\"<key>\", model=\"\")` 重新握手拿新 token。")
-    # 解析 options：`联网=开,深度思考=关` → {联网: 开, 深度思考: 关}
-    opts = _parse_options(platform, options)
+            "`aiweb2mcp_handshake(platform=\"<key>\")` 重新握手拿新 token。")
+    # 选项 = 控制台配置的默认（MCP 不再让 AI 选）
+    opts = _default_options(platform)
     if isinstance(opts, str):
         return opts  # 未维护/非法 → 错误 JSON
     # 绑定的上游冷却中：明确提示，不硬闯（等它恢复）
@@ -164,7 +147,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "")
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
+async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
     """同 webchat，但结构化返回：答案 + 会话标识（续接/归档用）。
 
     返回 `{"answer", "conversation_id", "platform", "model"}`；失败时返回 `{"error": ...}`。
@@ -182,7 +165,7 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: 
     platform, model = pool.binding(token)
     if not platform:
         return error_json("NOT_BOUND", "token 没有绑定，请重新握手")
-    opts = _parse_options(platform, options)
+    opts = _default_options(platform)
     if isinstance(opts, str):
         return opts
     if scheduler.cooldown.is_cooling(platform):
@@ -202,7 +185,7 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: 
 @mcp.tool()
 @mcp_error_contract
 async def list_web_llms(ctx: Context) -> str:
-    """列出已启用的上游（平台 + 模型 + 选项），全列含未维护占位（选中会报错）。
+    """列出已启用的上游（只供应商：key/name/desc）。模型/选型由控制台配置，不暴露。
     """
     from core.hub import enabled_platforms
 
@@ -210,60 +193,36 @@ async def list_web_llms(ctx: Context) -> str:
     out = []
     for k in enabled_platforms():
         p = providers[k]
-        m = p.models or {}
-        model_list = list(m.get("list") or [])
-        # maintained 缺省 = 全维护（兼容秘塔等未声明的）
-        maintained_models = list(m.get("maintained") or model_list)
-        opt_cfg = p.options or {}
-        # options 输出：[{name, maintained}] 让下游知道每个开关能不能用
-        options = [
-            {"name": name, "maintained": bool(o.get("maintained"))}
-            for name, o in opt_cfg.items()
-        ]
-        out.append({
-            "key": k,
-            "name": p.name or k,
-            "desc": p.desc,
-            "models": model_list,
-            "default_model": m.get("default", ""),
-            "maintained_models": maintained_models,
-            "options": options,
-        })
+        out.append({"key": k, "name": p.name or k, "desc": p.desc})
     return json.dumps(out, ensure_ascii=False, indent=2)
 
-def _parse_options(platform: str, raw: str) -> dict | str:
-    """解析 webchat 的 options 参数 → {选项名: 目标值}。
+def _default_options(platform: str) -> dict | str:
+    """取控制台配置的默认选项 → {选项名: 默认值}（MCP 不暴露清单，运行时用配置）。
 
-    校验：选项存在、值在 list 里、且维护（maintained）。未维护/非法返回错误 JSON 串。
+    校验：default 在 list 里、且维护（maintained）。配置 default 未维护/非法
+    → 返回错误 JSON（不静默跑偏：配置错了要让人知道）。无 default = 该选项不动作。
     """
-    if not raw.strip():
-        return {}
     providers = load_providers()
     p = providers.get(platform)
     opt_cfg = (p.options if p else {}) or {}
     out = {}
-    for seg in raw.split(","):
-        seg = seg.strip()
-        if not seg or "=" not in seg:
-            return error_json("BAD_OPTIONS", f"选项格式错：`{seg}`（应为 `名称=值`）")
-        name, val = seg.split("=", 1)
-        name, val = name.strip(), val.strip()
-        cfg = opt_cfg.get(name)
-        if not cfg:
-            return error_json("BAD_OPTIONS", f"平台 `{platform}` 没有选项 `{name}`")
+    for name, cfg in opt_cfg.items():
         valid = cfg.get("list") or []
-        if val not in valid:
+        default = cfg.get("default") or ""
+        if not default:
+            continue  # 无 default = 默认不动作
+        if default not in valid:
             return error_json("BAD_OPTIONS",
-                              f"选项 `{name}` 的值 `{val}` 非法（可选：{'/'.join(valid)}）")
+                              f"选项 `{name}` 的默认 `{default}` 非法（可选：{'/'.join(valid)}）")
         maintained = cfg.get("maintained")
         if maintained is None:
-            maintained = valid  # 未声明 maintained = 全维护；空列表 = 全未维护
-        if val not in maintained:
+            maintained = valid
+        if default not in maintained:
             return error_json("NOT_MAINTAINED",
-                              f"选项「{name}」的「{val}」未维护（平台 {p.name or platform}）")
-        out[name] = val
+                              f"选项「{name}」的默认「{default}」未维护"
+                              f"（平台 {p.name if p else platform}）")
+        out[name] = default
     return out
-
 
 
 @mcp.tool()

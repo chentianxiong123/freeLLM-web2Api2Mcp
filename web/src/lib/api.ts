@@ -210,7 +210,17 @@ export interface PlatformCookieInfo {
 export interface PlatformModels {
   list: string[]
   default: string
+  maintained: string[]
   meta: Record<string, { desc?: string; speed?: string }>
+  /** 驱动内部 CSS 选择器（UI 不改，只展示） */
+  selector?: string
+}
+
+/** 某平台支持的一个选型（叠加开关）配置 */
+export interface PlatformOption {
+  list: string[]
+  default: string
+  maintained: string[]
   /** 驱动内部 CSS 选择器（UI 不改，只展示） */
   selector?: string
 }
@@ -225,7 +235,7 @@ export const api = {
   /** 某平台支持的模式（模型） */
   platformModels: (key: string) => j<PlatformModels>(`/api/platforms/${key}/models`),
   /** 保存某平台支持的模式（模型） */
-  savePlatformModels: (key: string, models: { list: string[]; default: string; meta: Record<string, { desc: string; speed: string }> }) =>
+  savePlatformModels: (key: string, models: { list: string[]; default: string; maintained: string[]; meta: Record<string, { desc: string; speed: string }> }) =>
     j<PlatformModels>(`/api/platforms/${key}/models`, json(models)),
   /** 重命名模式 */
   renamePlatformModel: (key: string, old: string, newName: string) =>
@@ -233,6 +243,11 @@ export const api = {
   /** 删除模式 */
   dropPlatformModel: (key: string, name: string) =>
     j<PlatformModels>(`/api/platforms/${key}/models/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  /** 某平台支持的选型（叠加开关） */
+  platformOptions: (key: string) => j<Record<string, PlatformOption>>(`/api/platforms/${key}/options`),
+  /** 保存某平台支持的选型（叠加开关） */
+  savePlatformOptions: (key: string, options: { options: { name: string; list: string[]; default: string; maintained: string[] }[] }) =>
+    j<Record<string, PlatformOption>>(`/api/platforms/${key}/options`, json(options)),
   setEnabled: (platform: string, enabled: boolean) =>
     j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),
   checkLogin: (key: string) => j<{ key: string; logged_in: boolean }>(`/api/login/check?key=${key}`, { method: 'POST' }),

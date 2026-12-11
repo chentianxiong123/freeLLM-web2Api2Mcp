@@ -51,8 +51,10 @@ from core.config import (
     _settings,
     _save_settings,
     platform_models,
+    platform_options,
     rename_platform_model,
     save_platform_models,
+    save_platform_options,
     set_browser,
     set_cdp_url,
     set_headless,
@@ -241,10 +243,48 @@ def api_get_models(key: str) -> dict:
         raise HTTPException(404, str(e))
 
 
+@app.get("/api/platforms/{key}/options")
+def api_get_options(key: str) -> dict:
+    """某平台支持的选型（叠加开关）配置。"""
+    try:
+        return platform_options(key)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+
+
+class OptionItem(BaseModel):
+    # 字段名不能叫 list（会遮蔽内置类型），用 alias 保持前端 wire 格式
+    name: str
+    option_list: list[str] = Field(default_factory=list, alias="list")
+    default: str = ""
+    maintained: list[str] = Field(default_factory=list)
+
+    model_config = {"populate_by_name": True}
+
+
+class OptionsReq(BaseModel):
+    options: list[OptionItem] = Field(default_factory=list)
+
+
+@app.post("/api/platforms/{key}/options")
+def api_save_options(key: str, req: OptionsReq) -> dict:
+    """保存某平台支持的选型（叠加开关）配置。"""
+    try:
+        return save_platform_options(key, {"options": [
+            {"name": it.name, "list": it.option_list, "default": it.default,
+             "maintained": it.maintained} for it in req.options
+        ]})
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 class ModelsReq(BaseModel):
     # 字段名不能叫 list（会遮蔽内置类型），用 alias 保持前端 wire 格式 {"list": [...]}
     models_list: list[str] = Field(default_factory=list, alias="list")
     default: str = ""
+    maintained: list[str] = Field(default_factory=list)
     meta: dict = Field(default_factory=dict)
 
     model_config = {"populate_by_name": True}
@@ -255,7 +295,7 @@ def api_save_models(key: str, req: ModelsReq) -> dict:
     """保存某平台支持的模式（模型）配置。"""
     try:
         return save_platform_models(key, {"list": req.models_list, "default": req.default,
-                                          "meta": req.meta})
+                                          "maintained": req.maintained, "meta": req.meta})
     except KeyError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:

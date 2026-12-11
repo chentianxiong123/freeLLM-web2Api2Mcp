@@ -60,7 +60,9 @@ def test_provider_fields():
     assert ps["deepseek"].input_selector == "textarea"
     assert ps["doubao"].input_selector == '[contenteditable="true"]'
     assert ps["deepseek"].conversation_id_pattern
-    assert ps["metaso"].models["list"] == ["简洁", "深入"]
+    # metaso：全列（含占位「深度研究」）；maintained 缺省=全维护，此处显式声明
+    assert ps["metaso"].models["list"] == ["简洁", "深入", "深度研究"]
+    assert ps["metaso"].models["maintained"] == ["简洁", "深入"]
 
 
 def test_provider_has_no_dead_fields():

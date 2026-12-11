@@ -20,8 +20,11 @@
 每一项（模型、选项）都带 `maintained`：
 
 - **`true`** = 维护。能正常用，跑通全链路（提问/归档）。
-- **`false`** = **只占名字**。`list_llms` 列出来让用户看得到，但**选中就明确报错
-  "该模型/选项未维护"**（不默默跑偏、不静默降级）。
+- **`false`** = **禁用项（disabled）**：只占名字（控制台看得见），但**不可选**——
+  选中就明确报错"该模型/选项未维护"（不默默跑偏、不静默降级）。
+
+> **禁用项 = 不在 `maintained` 列表里的项**。判定统一：模型/选型都一样，
+> `list` 里有、`maintained` 里没有 = 禁用。
 
 占位不维护的典型：秘塔的深度研究/互动网页/文库/学术/图片，商汤的视频理解。
 秘塔只维护 **全网** 范围，商汤的视频理解**千万别选**。
@@ -57,26 +60,23 @@
 - `models.maintained` / `options.*.maintained`：**维护子集**。
 - `list` 里有但 `maintained` 里没有的 = 占位，选中报错。
 
-## list_llms 输出
+## 谁配、谁用（控制台配，MCP 只选供应商）
 
-`list_llms` 返回全量，每项带 `maintained` 标志，让下游知道哪些能用：
+**模型/选型由控制台配，不暴露给下游 AI**：选择太多会让 AI 跑偏，且清单是配置层事实。
 
-```
-metaso:
-  模型: 简洁 ✓ · 深入 ✓ · 深度研究 ✗(未维护)
-  搜索范围: 全网 ✓ · 互动网页 ✗ · 文库 ✗
-sensetime:
-  模型: SenseNova-V6.5-Pro ✓
-  选项: 深度思考 ✓ · 联网 ✓ · 视频理解 ✗(未维护·视觉模型)
-```
+| 层 | 干什么 | 接口 |
+|---|---|---|
+| **控制台**（配置） | 配 `models` / `options` 的 `list` / `default` / `maintained` | `/api/platforms/{key}/models` · `/api/platforms/{key}/options` |
+| **MCP**（运行时） | **只选供应商**：`list_web_llms()` 返回平台清单；`aiweb2mcp_handshake(platform)` 只传平台 | 不暴露模型/选型清单 |
+| **运行时** | 用控制台的 `default`：模型 = `models.default`，选型 = `options.*.default` | `set_model` / `set_options` |
 
-## 握手/提问的维护校验
+## 默认值的维护校验
 
-`aiweb2mcp_handshake` / `webchat` 选中模型或选项时：
+控制台配的 `default` 必须维护（不静默跑偏）：
 
-1. 若选中项 `maintained: false` → **明确报错**："模型「X」未维护" / "选项「Y」未维护"。
-2. 占位项**可被列出**，但**不可被执行**。
-3. 不传模型/选项 → 用 `default`（default 必须是 maintained 的）。
+1. `default` 不在 `list` 里 → **明确报错**（BAD_OPTIONS）。
+2. `default` 不在 `maintained` 里 → **明确报错**（NOT_MAINTAINED）。
+3. 未声明 `maintained` = 全维护（兼容秘塔等未显式声明的平台）。
 
 ## 各平台现状（2026-12-10 实测）
 
