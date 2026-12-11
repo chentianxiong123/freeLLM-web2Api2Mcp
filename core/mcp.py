@@ -166,7 +166,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "", options: str = "")
 async def webchat_detailed(prompt: str, ctx: Context, token: str = "", options: str = "") -> str:
     """同 webchat，但结构化返回：答案 + 会话标识（续接/归档用）。
 
-    返回 `{"answer", "conversation_id", "cid"}`；失败时返回 `{"error": ...}`。
+    返回 `{"answer", "conversation_id", "platform", "model"}`；失败时返回 `{"error": ...}`。
     token 复用规则同 webchat。
 
     Returns:
