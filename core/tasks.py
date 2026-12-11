@@ -46,14 +46,15 @@ _LOG_LOCK = threading.Lock()
 
 
 def _log_task(tid: str, platform: str, status: str,
-              *, duration_ms: int = 0, consumer: str = "", model: str = "",
-              error: str = "", url: str = "") -> None:
+              *, duration_ms: int = 0, consumer: str = "", client_name: str = "",
+              model: str = "", error: str = "", url: str = "") -> None:
     with _LOG_LOCK:
         _LOG.insert(0, {
             "task_id": tid, "platform": platform,
             "status": status, "ts": time.time(),
             "duration_ms": duration_ms,
             "consumer": consumer,  # 下游身份（token/名字），用于区分是谁在调
+            "client_name": client_name,  # agent 自报名（展示用；空=未自报，回退 token）
             "model": model,        # 上游模式（握手时定死）
             "error": error[:200],  # 失败证据：异常类型+消息（成功为空）
             "url": url[:300],      # 失败时的页面 URL（诊断用）
@@ -66,7 +67,7 @@ def _log_task(tid: str, platform: str, status: str,
 
 
 def log_task(platform: str, status: str,
-             duration_ms: int = 0, consumer: str = "", model: str = "",
+             duration_ms: int = 0, consumer: str = "", client_name: str = "", model: str = "",
              error: str = "", url: str = "") -> str:
     """记一条**任务日志**（每次调用一条）。用量统计已迁到归档（core/archive.py）。
 
@@ -74,15 +75,22 @@ def log_task(platform: str, status: str,
     """
     tid = uuid.uuid4().hex[:12]
     _log_task(tid, platform, status,
-              duration_ms=duration_ms, consumer=consumer, model=model,
-              error=error, url=url)
+              duration_ms=duration_ms, consumer=consumer, client_name=client_name,
+              model=model, error=error, url=url)
     _persist_log()
     return tid
 
 
-def task_log() -> list[dict]:
+def task_log(limit: int = 0, status: str = "") -> list[dict]:
+    """任务记录：最新在前；limit>0 只返回最近 N 条；status!=\"\" 只返回该状态。
+
+    前端按页拉取 + 只看失败都在服务端过滤，不再把上万条全量下发轮询。
+    """
     with _LOG_LOCK:
-        return list(_LOG)
+        rows = list(_LOG)
+    if status:
+        rows = [r for r in rows if r.get("status") == status]
+    return rows[:limit] if limit > 0 else rows
 
 
 # 启动时加载历史日志（必须在 _LOG 定义之后）

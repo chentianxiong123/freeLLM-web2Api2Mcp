@@ -660,9 +660,9 @@ def api_scheduler_status() -> dict:
 
 
 @app.get("/api/tasks")
-def api_tasks() -> list[dict]:
-    """最近任务日志（管理面板）。"""
-    return tasks.task_log()
+def api_tasks(limit: int = 200, status: str = "") -> list[dict]:
+    """任务记录（管理面板）：默认最近 200 条；?status=error 只看失败。"""
+    return tasks.task_log(limit=limit, status=status)
 
 
 # ---------------------------------------------------------------------------

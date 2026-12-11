@@ -28,7 +28,6 @@ export default function App() {
   const [sched, setSched] = useState<SchedulerStatus | null>(null)
   const [gate, setGate] = useState<GateStatus | null>(null)
   const [browser, setBrowser] = useState<BrowserStatus | null>(null)
-  const [tasks, setTasks] = useState<TaskLog[]>([])
   const [tab, setTab] = useState<Tab>(tabFromUrl)
 
   // tab → URL（pushState，无刷新）：四个页面都用显式路径 /{tab}
@@ -55,13 +54,12 @@ export default function App() {
   const refresh = useCallback(async () => {
     // allSettled：任一接口失败只保留失败项，其余正常渲染。
     // 旧写法 Promise.all 一挂全挂——scheduler/status 曾 500，导致整页「平台总数」显示 0。
-    const [p, s, sc, g, br, t] = await Promise.allSettled([
+    const [p, s, sc, g, br] = await Promise.allSettled([
       api.platforms(),
       api.sessions(),
       api.schedulerStatus(),
       api.gateStatus(),
       api.browserStatus(),
-      api.tasks(),
     ])
     if (p.status === 'fulfilled') setPlats(p.value)
     else console.error('加载平台列表失败', p.reason)
@@ -73,8 +71,6 @@ export default function App() {
     else console.error('加载任务闸门状态失败', g.reason)
     if (br.status === 'fulfilled') setBrowser(br.value)
     else console.error('加载浏览器状态失败', br.reason)
-    if (t.status === 'fulfilled') setTasks(t.value)
-    else console.error('加载任务日志失败', t.reason)
   }, [])
 
   useEffect(() => {
@@ -159,7 +155,7 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="tasks">
-            <TasksPanel tasks={tasks} />
+            <TasksPanel />
           </TabsContent>
 
           <TabsContent value="archive">
@@ -175,56 +171,84 @@ export default function App() {
   )
 }
 
-function TasksPanel({ tasks }: {
-  tasks: TaskLog[]
-}) {
+function TasksPanel() {
   useLang()
-  // 明细：最新在前 + 平台/状态过滤 + 分页
+  // 任务记录：本页自拉取（不进全局 5s 轮询；服务端默认只给最近 200 条）
+  const [rows, setRows] = useState<TaskLog[]>([])
+  const [errRows, setErrRows] = useState<TaskLog[]>([])
+  const [loadErr, setLoadErr] = useState('')
   const [fp, setFp] = useState('')
-  const [fs, setFs] = useState('')
+  const [onlyErr, setOnlyErr] = useState(false)
   const [page, setPage] = useState(1)
   const PAGE = 50
-  const desc = [...tasks].reverse()
-  const filtered = desc.filter(
-    (t) => (!fp || t.platform === fp) && (!fs || t.status === fs),
-  )
+
+  const load = useCallback(async () => {
+    try {
+      const [all, errs] = await Promise.all([
+        api.tasks(200),
+        api.tasks(200, 'error'),
+      ])
+      setRows(all)
+      setErrRows(errs)
+      setLoadErr('')
+    } catch (e) {
+      setLoadErr((e as Error).message)
+    }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  useEffect(() => { setPage(1) }, [fp, onlyErr])
+
+  // 失败视图用服务端过滤结果；全部视图在最近 200 条内按平台过滤
+  const base = onlyErr ? errRows : rows
+  const filtered = base.filter((t) => !fp || t.platform === fp)
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
   const cur = Math.min(page, pages)
-  const rows = filtered.slice((cur - 1) * PAGE, cur * PAGE)
-  const platforms = [...new Set(tasks.map((t) => t.platform))]
-  const statuses = [...new Set(tasks.map((t) => t.status))]
+  const pageRows = filtered.slice((cur - 1) * PAGE, cur * PAGE)
+  const platforms = [...new Set(rows.map((t) => t.platform))]
+  const errCount = errRows.length
+
+  const who = (t: TaskLog) => t.client_name || t.consumer || '—'
+
   return (
     <div className="space-y-4">
-      {/* 每轮明细日志 */}
       <Card>
-        <CardHeader className="flex-row items-center justify-between space-y-0">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="flex items-center gap-2">
             <ScrollText className="h-4 w-4" /> {t('tasks.detail')}
+            {errCount > 0 && (
+              <Badge variant="destructive" className="tabular-nums">
+                {errCount} {t('tasks.failed')}
+              </Badge>
+            )}
           </CardTitle>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
               value={fp}
-              onChange={(e) => { setFp(e.target.value); setPage(1) }}
+              onChange={(e) => setFp(e.target.value)}
             >
               <option value="">{t('tasks.allPlatforms')}</option>
               {platforms.map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
             </select>
-            <select
-              className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
-              value={fs}
-              onChange={(e) => { setFs(e.target.value); setPage(1) }}
-            >
-              <option value="">{t('tasks.allStatus')}</option>
-              {statuses.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={onlyErr}
+                onChange={(e) => setOnlyErr(e.target.checked)}
+              />
+              {t('tasks.onlyFailed')}
+            </label>
+            <Button variant="outline" size="sm" onClick={load}>{t('tasks.refresh')}</Button>
           </div>
         </CardHeader>
         <CardContent>
+          {loadErr && (
+            <p className="mb-3 text-xs text-destructive">{t('tasks.loadFailed')}{loadErr}</p>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
@@ -232,33 +256,49 @@ function TasksPanel({ tasks }: {
                 <TableHead>{t('tasks.downstream')}</TableHead>
                 <TableHead>{t('tasks.platform')}</TableHead>
                 <TableHead>{t('tasks.status')}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t('tasks.errorCol')}</TableHead>
                 <TableHead className="text-right">{t('tasks.duration')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
                     {t('tasks.noTasks')}
                   </TableCell>
                 </TableRow>
               )}
-              {rows.map((t) => (
+              {pageRows.map((t) => (
                   <TableRow key={t.task_id}>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
                       {new Date(t.ts * 1000).toLocaleString()}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">{t.consumer || '—'}</TableCell>
-                    <TableCell>{t.platform}</TableCell>
+                    <TableCell className="whitespace-nowrap" title={t.consumer || ''}>
+                      <span className="font-medium">{who(t)}</span>
+                      {t.client_name && t.consumer && (
+                        <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{t.consumer}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {t.platform}{t.model ? ` / ${t.model}` : ''}
+                    </TableCell>
                     <TableCell>
                       <Badge
                         variant={
                           t.status === 'done' ? 'success' : t.status === 'error' ? 'destructive' : 'secondary'
                         }
-                        title={t.error || t.url || undefined}
                       >
                         {t.status}
                       </Badge>
+                    </TableCell>
+                    <TableCell className="hidden max-w-[320px] w-[320px] truncate lg:table-cell">
+                      {t.error ? (
+                        <span className="block truncate text-xs text-destructive" title={t.error}>
+                          {t.error}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-right text-muted-foreground tabular-nums">
                       {t.duration_ms ? `${(t.duration_ms / 1000).toFixed(1)}s` : '—'}
@@ -267,6 +307,9 @@ function TasksPanel({ tasks }: {
                 ))}
             </TableBody>
           </Table>
+          {errCount === 0 && !loadErr && (
+            <p className="mt-3 text-xs text-muted-foreground">{t('tasks.noErrors')}</p>
+          )}
           {pages > 1 && (
             <div className="mt-3 flex items-center justify-end gap-2 text-xs text-muted-foreground">
               <span className="tabular-nums">{cur} / {pages} {t('tasks.pageOf')} · {filtered.length} {t('tasks.rows')}</span>
@@ -279,4 +322,3 @@ function TasksPanel({ tasks }: {
     </div>
   )
 }
-

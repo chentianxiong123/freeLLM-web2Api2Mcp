@@ -50,7 +50,16 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
                   <TableCell className="max-w-[180px] truncate font-medium" title={s.title}>
                     {s.title || '—'}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap font-mono text-xs">{s.consumer}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-xs" title={s.consumer}>
+                    {s.client_name ? (
+                      <>
+                        <span className="font-sans font-medium">{s.client_name}</span>
+                        <span className="ml-1.5 text-muted-foreground">{s.consumer}</span>
+                      </>
+                    ) : (
+                      s.consumer
+                    )}
+                  </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {s.platform}{s.model ? ` / ${s.model}` : ''}
                   </TableCell>

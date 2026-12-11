@@ -82,6 +82,8 @@ export interface Session {
   key: string
   /** 下游身份（token） */
   consumer: string
+  /** 客户端自报名（握手时 agent 自报，如 pi；空=未自报） */
+  client_name?: string
   /** 绑定的上游平台（握手时定死） */
   platform: string
   /** 绑定的模式（握手时定死；平台无模式概念时为空） */
@@ -189,6 +191,8 @@ export interface TaskLog {
   duration_ms?: number
   /** 下游身份（token/名字） */
   consumer?: string
+  /** 客户端自报名（握手时 agent 自报；空=未自报，前端回退显示 token） */
+  client_name?: string
   /** 上游模式（握手时定死） */
   model?: string
   /** 失败证据：异常类型+消息（成功为空） */
@@ -277,7 +281,7 @@ export const api = {
     j<ArchiveRecord[]>('/api/archive/records?platform=' + encodeURIComponent(platform) + '&limit=' + limit),
   archiveExport: (platform: string, format: string) =>
     j<string>('/api/archive/export?platform=' + encodeURIComponent(platform) + '&format=' + format),
-  tasks: () => j<TaskLog[]>('/api/tasks'),
+  tasks: (limit = 200, status = '') => j<TaskLog[]>(`/api/tasks?limit=${limit}` + (status ? `&status=${encodeURIComponent(status)}` : '')),
   // 细颗粒度：per-platform 登录态
   statePlatforms: () => j<{ ok: boolean; platforms: PlatformCookieInfo[] }>('/api/state/platforms'),
   exportPlatform: (key: string) =>

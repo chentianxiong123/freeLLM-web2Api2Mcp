@@ -48,11 +48,14 @@ mcp = MCPServer(
 async def aiweb2mcp_handshake(
     ctx: Context,
     platform: str = "",
+    client_name: str = "",
 ) -> str:
     """选定一个上游 AI（只选供应商），拿到专属 token（整个对话复用它，不要重复握手）。
 
     Args:
         platform: 平台 key（先调 list_web_llms() 看已启用有哪些）。选定后定死。
+        client_name: 你自己的客户端名（自报，如 "pi" / "claude-code" / "cursor"），
+            只用于在使用记录里辨认是谁在调；不填则显示为 anon。不影响功能。
 
     Returns:
         你的专属 token + 使用说明。失败时返回 `{"error": ...}`，看返回判断。
@@ -77,11 +80,11 @@ async def aiweb2mcp_handshake(
     p = providers[platform]
     model = (p.models or {}).get("default", "")
 
-    client = _client_name(ctx)
+    client = _reported_client(ctx, client_name)
     token = f"{client}-{uuid.uuid4().hex[:8]}"
 
     # 绑定定死：平台 + 模式 + 会话（此刻会话还是空的，第一次 webchat 时填 cid/url）
-    pool.bind(token, platform, model, count=False)
+    pool.bind(token, platform, model, count=False, client_name=client)
     mdesc = f" / 模式「{model}」" if model else ""
     return (
         f"你的专属 token：`{token}`\n\n"
@@ -90,6 +93,25 @@ async def aiweb2mcp_handshake(
         f"重复握手 = 新 token = 新会话 = 上下文全丢。\n\n"
         f"只在**换新对话窗口 / 明确要换上游 / token 丢了**时才重新握手。"
     )
+
+
+def _reported_client(ctx: Context | None, reported: str = "") -> str:
+    """客户端名：agent 自报 > x-consumer-name 头 > Bearer 前缀 > anon。
+
+    只作展示标签（任务/会话记录里辨认谁在调），不参与鉴权。
+    """
+    import re
+
+    def clean(raw: str) -> str:
+        return re.sub(r"[^a-zA-Z0-9_-]", "-", raw.strip())[:20].strip("-")
+
+    if reported and clean(reported):
+        return clean(reported)
+    if ctx and ctx.request_context and ctx.request_context.request:
+        h = ctx.request_context.request.headers.get("x-consumer-name", "")
+        if h and clean(h):
+            return clean(h)
+    return _client_name(ctx)
 
 
 def _client_name(ctx: Context | None) -> str:

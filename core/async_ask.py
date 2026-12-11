@@ -87,6 +87,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 drv = get_driver(platform)(page, provider, headless=get_headless())
                 # 持久化池：token → (平台, 模式, 会话)
                 entry = sessions.pool.get(consumer) or {}
+                client_name = entry.get("client_name", "")  # 握手自报名（任务记录展示用）
                 if entry:
                     sessions.pool.touch(consumer)  # 每次使用刷新 last_used（list_tokens 排序依赖）
                 cid = entry.get("cid") or ""
@@ -136,7 +137,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 # 任务日志（轻量运维事实，不记 token；用量统计在归档时做）
                 tasks.log_task(platform, "done",
                                duration_ms=int((time.time() - t0) * 1000),
-                               consumer=consumer, model=model)
+                               consumer=consumer, client_name=client_name, model=model)
                 return {"answer": answer, "conversation_id": result_cid,
                         "platform": platform, "model": model}
             except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
@@ -148,7 +149,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 # 失败也记一条任务日志（不记 token）
                 tasks.log_task(platform, "error",
                                duration_ms=int((time.time() - t0) * 1000),
-                               consumer=consumer, model=model,
+                               consumer=consumer, client_name=client_name, model=model,
                                error=f"{type(exc).__name__}: {exc}",
                                url=getattr(page, 'url', '') if page is not None else '')
                 raise

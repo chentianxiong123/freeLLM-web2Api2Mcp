@@ -76,7 +76,7 @@ class SessionPool:
     # ---- 写 ----
     def bind(
         self, consumer: str, platform: str, model: str = "",
-        cid: str = "", url: str = "", title: str = "",
+        cid: str = "", url: str = "", title: str = "", client_name: str = "",
         *, count: bool = True,
     ) -> dict:
         """写 token 的绑定 + 会话内容。
@@ -94,6 +94,9 @@ class SessionPool:
                 "cid": cid,
                 "url": url,
                 "title": title or prev.get("title", ""),
+                # 客户端自报名（握手时 agent 自报，如 pi）：只作展示标签，不参与鉴权；
+                # webchat 复 bind 不传时保留原值（不清空）
+                "client_name": client_name or prev.get("client_name", ""),
                 "created_at": prev.get("created_at") or time.time(),
                 "last_used": time.time(),
                 "calls": prev.get("calls", 0) + (1 if count else 0),
