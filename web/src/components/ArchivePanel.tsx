@@ -87,9 +87,6 @@ export default function ArchivePanel({ gate, refresh }: Props) {
           <Archive className="h-4 w-4" /> {t('archive.title')}
         </CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <p className="text-xs text-muted-foreground">
-            {t('archive.hint')}
-          </p>
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-sm">
               <div className="mb-1 text-xs text-muted-foreground">{t('archive.platform')}</div>

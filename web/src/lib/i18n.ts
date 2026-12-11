@@ -27,7 +27,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'settings.cdpAddr': { zh: 'CDP 地址 http://127.0.0.1:9222', en: 'CDP address http://127.0.0.1:9222' },
   'settings.headless': { zh: '无头模式', en: 'Headless' },
   'settings.behavior': { zh: '风控与运行参数', en: 'Rate Limits & Runtime' },
-  'settings.behaviorHint': { zh: '防上游风控的随机间隔 + 等回答超时 + 日志保留 + 通知开关。超时默认 180s（正常回答 9~15s，留足波动余量）。', en: 'Random intervals against upstream rate limits + answer timeout + log retention + notifications. Default timeout 180s (normal answers take 9~15s).' },
   'settings.minInterval': { zh: '最小间隔（秒）', en: 'Min interval (s)' },
   'settings.maxInterval': { zh: '最大间隔（秒）', en: 'Max interval (s)' },
   'settings.timeout': { zh: '等回答超时（秒）', en: 'Answer timeout (s)' },
@@ -120,8 +119,7 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'overview.checkNo': { zh: '{name} 未登录 ⬜', en: '{name} not logged in ⬜' },
 
   // SessionsPanel
-  'sessions.title': { zh: '会话池（只读 · 一个 token 对应一个上游会话）', en: 'Sessions (read-only · one token maps to one upstream session)' },
-  'sessions.hint': { zh: '每个 token 由握手时绑定的平台 + 模式定死，管理台不改绑。token 可见是为了交接；累计 token 账与会话同寿、长期持久化（删除会话也**不删账**，账是历史事实）。', en: 'Each token is bound to a platform + model at handshake; the console does not rebind. Tokens are visible for handoff; the cumulative token account lives with the session and persists (deleting a session does NOT delete the account — it is historical fact).' },
+  'sessions.title': { zh: '会话池', en: 'Sessions' },
   'sessions.colTitle': { zh: '标题', en: 'Title' },
   'sessions.colToken': { zh: 'token', en: 'token' },
   'sessions.colPlatform': { zh: '平台/模式', en: 'Platform/Model' },
@@ -139,7 +137,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
 
   // ArchivePanel
   'archive.title': { zh: 'AIchat 归档', en: 'AIchat Archive' },
-  'archive.hint': { zh: '一个 session 一个 session 从头抓到尾，导出 JSONL（含完整答案、思考流、引用来源）。全程只读站点 API，不重跑搜索、不消耗上游 token。', en: 'Capture session by session from start to finish, export JSONL (full answer, thinking stream, cited sources). Read-only site API throughout — no search re-runs, no upstream token cost.' },
   'archive.platform': { zh: '平台', en: 'Platform' },
   'archive.noPlatform': { zh: '（无已适配平台）', en: '(no adapted platform)' },
   'archive.limit': { zh: '本次最多会话（0=不限）', en: 'Max sessions this run (0 = unlimited)' },
@@ -197,7 +194,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
 
   // LoginStateDialog
   'login.title': { zh: '登录态管理', en: 'Login State' },
-  'login.desc': { zh: '细颗粒度管理：按平台看 cookie 明细，逐个增删，或单平台导出/导入。', en: 'Fine-grained management: view cookie details per platform, add/remove individually, or export/import per platform.' },
   'login.refresh': { zh: '刷新', en: 'Refresh' },
   'login.loading': { zh: '加载中…', en: 'Loading…' },
   'login.export': { zh: '导出', en: 'Export' },

@@ -17,7 +17,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -101,9 +100,6 @@ export default function LoginStateDialog({ open, onOpenChange }: Props) {
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="h-5 w-5" /> {t('login.title')}
           </DialogTitle>
-          <DialogDescription>
-            {t('login.desc')}
-          </DialogDescription>
           <Button
             variant="outline"
             size="sm"

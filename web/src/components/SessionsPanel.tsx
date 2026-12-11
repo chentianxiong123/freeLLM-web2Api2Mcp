@@ -22,9 +22,6 @@ export default function SessionsPanel({ sessions, plats: _plats, refresh }: Prop
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="mb-3 text-xs text-muted-foreground">
-            {t('sessions.hint')}
-          </p>
           <div className="overflow-x-auto">
           <Table>
             <TableHeader>

@@ -196,7 +196,6 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
                 timeout: s.timeout, max_log: s.max_log, notify_flags: s.notify_flags,
               })}>{t('common.save')}</Button>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">{t('settings.behaviorHint')}</p>
           </>}
         </CardContent>
       </Card>
