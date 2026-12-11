@@ -154,8 +154,8 @@
   "ready_selector": "[contenteditable=\"true\"]",
   "conversation_id_pattern": "/chat/([^/]+)",
   "conversation_url_fmt": "{base}/chat/{id}",
-  "logged_in_selector": "[class*=\"yb-common-nav__ft__avatar\"]",
-  "logged_out_selector": "",
+  "logged_in_selector": "",
+  "logged_out_selector": "[class*=\"nick-info-name\"]:has-text(\"未登录\")",
   "answer_selector": ""
  },
  "metaso": {
