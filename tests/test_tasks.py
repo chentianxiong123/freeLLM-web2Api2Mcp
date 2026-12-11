@@ -84,15 +84,14 @@ def test_query_tasks_pagination_and_filters():
 
     saved = list(T._LOG)
     try:
-        T._LOG.clear()
-        for i in range(5):
-            T._LOG.append({
-                "task_id": f"t{i}", "platform": "metaso" if i % 2 == 0 else "sensetime",
-                "status": "done" if i % 2 == 0 else "error",
-                "ts": 1000.0 + i, "duration_ms": (i + 1) * 100,
-                "consumer": f"tok-{i}", "client_name": "pi" if i == 3 else "",
-                "model": "深入", "error": "boom" if i % 2 else "", "url": "",
-            })
+        rows = [{
+            "task_id": f"t{i}", "platform": "metaso" if i % 2 == 0 else "sensetime",
+            "status": "done" if i % 2 == 0 else "error",
+            "ts": 1000.0 + i, "duration_ms": (i + 1) * 100,
+            "consumer": f"tok-{i}", "client_name": "pi" if i == 3 else "",
+            "model": "深入", "error": "boom" if i % 2 else "", "url": "",
+        } for i in range(5)]
+        T._LOG[:] = rows
         r = T.query_tasks(page=2, page_size=2)
         assert r["total"] == 5 and r["pages"] == 3 and r["page"] == 2
         assert [x["task_id"] for x in r["items"]] == ["t2", "t1"]  # 默认最新在前
@@ -113,5 +112,51 @@ def test_query_tasks_pagination_and_filters():
 
         r = T.query_tasks(page=99, page_size=2)  # 越界页回落最后一页
         assert r["page"] == 3
+
+        # 日期区间 / 客户端 / 模型 / 最小耗时 / 筛选后统计
+        r = T.query_tasks(since=1001.0, until=1003.0)
+        assert [x["task_id"] for x in r["items"]] == ["t3", "t2", "t1"]
+        assert r["filtered_stats"]["total"] == 3
+        assert r["filtered_stats"]["error"] == 2
+        assert r["filtered_stats"]["avg_duration_ms"] == 300
+        assert r["filtered_stats"]["max_duration_ms"] == 400
+        assert r["options"]["client_names"] == ["pi"]
+        assert r["options"]["consumers"] == [f"tok-{i}" for i in range(5)]
+        assert T.query_tasks(client_name="pi")["total"] == 1
+        assert T.query_tasks(consumer="tok-2")["total"] == 1
+        assert T.query_tasks(model="深入")["total"] == 5
+        assert T.query_tasks(min_duration_ms=400)["total"] == 2
     finally:
-        T._LOG[:0] = saved
+        T._LOG[:] = saved
+
+
+def test_clear_tasks_modes(tmp_path, monkeypatch):
+    """清理：全清需确认串、按筛选删、按日期删、预览数与实际删数一致。"""
+    import core.tasks as T
+
+    monkeypatch.setattr(T, "_LOG_FILE", tmp_path / "tasks.json")
+    saved = list(T._LOG)
+    try:
+        rows = [{
+            "task_id": f"c{i}", "platform": "metaso",
+            "status": "error" if i < 2 else "done",
+            "ts": 1000.0 + i * 100, "duration_ms": 100,
+            "consumer": "tok", "client_name": "", "model": "",
+            "error": "x" if i < 2 else "", "url": "",
+        } for i in range(4)]
+        T._LOG[:] = rows
+
+        import pytest
+        with pytest.raises(ValueError):
+            T.clear_tasks(mode="all")  # 无确认串不许全清
+        assert T.preview_clear(mode="filtered", status="error")["matched"] == 2
+        r = T.clear_tasks(mode="filtered", status="error")
+        assert r == {"deleted": 2, "remaining": 2}
+        assert T.preview_clear(mode="before", before=1250.0)["matched"] == 1  # 剩 c2(ts=1200)、c3(ts=1300)：<1250 只有 c2
+        r = T.clear_tasks(mode="before", before=1250.0)
+        assert r == {"deleted": 1, "remaining": 1}
+        r = T.clear_tasks(mode="all", confirm="CLEAR")
+        assert r == {"deleted": 1, "remaining": 0}
+        assert T._LOG == []
+    finally:
+        T._LOG[:] = saved

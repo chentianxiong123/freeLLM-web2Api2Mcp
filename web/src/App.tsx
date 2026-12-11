@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { t, useLang } from '@/lib/i18n'
-import { Activity, Archive, Bot, Copy, MessagesSquare, RefreshCw, ScrollText, Search, Settings } from 'lucide-react'
-import { api, type BrowserStatus, type GateStatus, type Platform, type Session, type SchedulerStatus, type TaskLog, type TaskPage } from '@/lib/api'
+import { Activity, Archive, Bot, Copy, Download, MessagesSquare, RefreshCw, ScrollText, Search, Settings, Trash2 } from 'lucide-react'
+import { api, type BrowserStatus, type GateStatus, type Platform, type Session, type SchedulerStatus, type TaskClearReq, type TaskLog, type TaskPage } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Pagination } from '@/components/ui/pagination'
 import { ListState } from '@/components/ui/list-state'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import OverviewTab from '@/components/OverviewTab'
 import ArchivePanel from '@/components/ArchivePanel'
 import SessionsPanel from '@/components/SessionsPanel'
@@ -188,18 +189,37 @@ function TasksPanel() {
   const [onlyErr, setOnlyErr] = useState(false)
   const [q, setQ] = useState('')
   const [range, setRange] = useState('')  // '' 全部 | 3600 | 86400 | 604800（秒）
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [fClient, setFClient] = useState('')
+  const [fModel, setFModel] = useState('')
+  const [fConsumer, setFConsumer] = useState('')
+  const [minDur, setMinDur] = useState('')  // 秒
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [sort, setSort] = useState<'ts' | 'duration_ms'>('ts')
   const [order, setOrder] = useState<'asc' | 'desc'>('desc')
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [clearOpen, setClearOpen] = useState(false)
+  const [clearMode, setClearMode] = useState<'filtered' | 'before' | 'all'>('filtered')
+  const [clearBeforeDate, setClearBeforeDate] = useState('')
+  const [clearConfirm, setClearConfirm] = useState('')
+  const [clearPreview, setClearPreview] = useState<{ matched: number; total: number } | null>(null)
+  const [clearBusy, setClearBusy] = useState(false)
+  const [clearErr, setClearErr] = useState('')
 
   const status = onlyErr ? 'error' : fStatus
-  const since = range ? Date.now() / 1000 - Number(range) : 0
-  const hasFilter = !!(fPlatform || status || q.trim() || since)
+  const since = fromDate ? Math.floor(new Date(fromDate + 'T00:00:00').getTime() / 1000)
+    : range ? Date.now() / 1000 - Number(range) : 0
+  const until = toDate ? Math.floor(new Date(toDate + 'T23:59:59').getTime() / 1000) : 0
+  const minDurationMs = minDur ? Math.round(Number(minDur) * 1000) : 0
+  const hasFilter = !!(fPlatform || status || q.trim() || since || until || fClient || fConsumer || fModel || minDurationMs)
+
+  const filters = { status, platform: fPlatform, q, since, until, clientName: fClient, consumer: fConsumer, model: fModel, minDurationMs }
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const r = await api.tasks({ page, pageSize, status, platform: fPlatform, q, since, sort, order })
+      const r = await api.tasks({ page, pageSize, ...filters, sort, order })
       setData(r)
       setLoadErr('')
       if (r.page !== page) setPage(r.page)
@@ -208,22 +228,24 @@ function TasksPanel() {
     } finally {
       setLoading(false)
     }
-  }, [page, pageSize, status, fPlatform, q, since, sort, order])
+  }, [page, pageSize, status, fPlatform, q, since, until, fClient, fConsumer, fModel, minDurationMs, sort, order])
 
   useEffect(() => { load() }, [load])
-  useEffect(() => { setPage(1) }, [fPlatform, status, q, since, sort, order, pageSize])
+  useEffect(() => { setPage(1) }, [fPlatform, status, q, since, until, fClient, fConsumer, fModel, minDurationMs, sort, order, pageSize])
 
   const reset = () => {
     setFPlatform(''); setFStatus(''); setOnlyErr(false); setQ(''); setRange('')
+    setFromDate(''); setToDate(''); setFClient(''); setFModel(''); setFConsumer(''); setMinDur('')
     setSort('ts'); setOrder('desc')
   }
 
   const stats = data?.stats
+  const fstats = data?.filtered_stats
   const platforms = data?.options.platforms ?? []
   const rows = data?.items ?? []
   const errCount = stats?.error ?? 0
 
-  const who = (t: TaskLog) => t.client_name || t.consumer || '—'
+  const who = (row: TaskLog) => row.client_name || row.consumer || '—'
   const toggleSort = (field: 'ts' | 'duration_ms') => {
     if (sort === field) setOrder(order === 'asc' ? 'desc' : 'asc')
     else { setSort(field); setOrder('desc') }
@@ -235,6 +257,35 @@ function TasksPanel() {
       await navigator.clipboard.writeText(text)
       alert(t('tasks.copyOk'))
     } catch { alert(t('tasks.copyErr') + ': ' + text) }
+  }
+  const doExport = async () => {
+    try { await api.tasksExport(filters) } catch (e) { setLoadErr((e as Error).message) }
+  }
+
+  const clearReq = (): TaskClearReq => ({
+    mode: clearMode,
+    before: clearMode === 'before' && clearBeforeDate
+      ? Math.floor(new Date(clearBeforeDate + 'T00:00:00').getTime() / 1000) : 0,
+    confirm: clearConfirm,
+    ...(clearMode === 'filtered' ? filters : {}),
+  })
+  const loadClearPreview = async () => {
+    setClearErr('')
+    try { setClearPreview(await api.tasksClearPreview(clearReq())) }
+    catch (e) { setClearPreview(null); setClearErr((e as Error).message) }
+  }
+  const doClear = async () => {
+    setClearBusy(true); setClearErr('')
+    try {
+      const r = await api.tasksClear(clearReq())
+      setClearOpen(false)
+      setClearPreview(null); setClearConfirm('')
+      alert(t('tasks.clearDone').replace('{n}', String(r.deleted)))
+      setPage(1)
+      await load()
+    } catch (e) {
+      setClearErr(t('tasks.clearFailed') + (e as Error).message)
+    } finally { setClearBusy(false) }
   }
 
   return (
@@ -252,6 +303,12 @@ function TasksPanel() {
             )}
           </CardTitle>
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={doExport} disabled={loading}>
+              <Download className="h-3.5 w-3.5" /> {t('tasks.export')}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => { setClearOpen(true); setClearPreview(null); setClearConfirm(''); setClearErr('') }} disabled={loading}>
+              <Trash2 className="h-3.5 w-3.5" /> {t('tasks.clear')}
+            </Button>
             <Button variant="outline" size="sm" onClick={load} disabled={loading}>
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('common.refresh')}
             </Button>
@@ -282,13 +339,53 @@ function TasksPanel() {
                 onChange={(e) => { setOnlyErr(e.target.checked); if (e.target.checked) setFStatus('') }} />
               {t('tasks.onlyFailed')}
             </label>
-            <Select className="h-8 px-2 text-xs" value={range} onChange={(e) => setRange(e.target.value)}>
+            <Select className="h-8 px-2 text-xs" value={range} disabled={!!fromDate || !!toDate} onChange={(e) => setRange(e.target.value)}>
               <option value="">{t('tasks.range')}</option>
               <option value="3600">{t('tasks.range1h')}</option>
               <option value="86400">{t('tasks.range24h')}</option>
               <option value="604800">{t('tasks.range7d')}</option>
             </Select>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">
+              {t('tasks.from')}
+              <Input type="date" className="h-8 w-[150px] px-2 text-xs" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+            </label>
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">
+              {t('tasks.to')}
+              <Input type="date" className="h-8 w-[150px] px-2 text-xs" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            </label>
+            <Button variant="ghost" size="sm" onClick={() => setShowAdvanced(!showAdvanced)}>
+              {t('tasks.advanced')} {showAdvanced ? '▲' : '▼'}
+            </Button>
           </div>
+
+          {showAdvanced && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border p-2">
+              <Select className="h-8 px-2 text-xs" value={fClient} onChange={(e) => setFClient(e.target.value)}>
+                <option value="">{t('tasks.allClients')}</option>
+                {(data?.options.client_names ?? []).map((c) => <option key={c} value={c}>{c}</option>)}
+              </Select>
+              <Select className="h-8 px-2 text-xs" value={fModel} onChange={(e) => setFModel(e.target.value)}>
+                <option value="">{t('tasks.allModels')}</option>
+                {(data?.options.models ?? []).map((m) => <option key={m} value={m}>{m}</option>)}
+              </Select>
+              <Select className="h-8 px-2 text-xs" value={fConsumer} onChange={(e) => setFConsumer(e.target.value)}>
+                <option value="">{t('tasks.allConsumers')}</option>
+                {(data?.options.consumers ?? []).map((c) => <option key={c} value={c}>{c}</option>)}
+              </Select>
+              <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                {t('tasks.minDuration')}
+                <Input type="number" min={0} step={0.1} className="h-8 w-24 px-2 text-xs"
+                  value={minDur} onChange={(e) => setMinDur(e.target.value)} placeholder="0" />
+              </label>
+            </div>
+          )}
+
+          {fstats && hasFilter && (
+            <p className="mb-3 text-xs text-muted-foreground">
+              {t('tasks.filtered')}: {t('tasks.statTotal')} {fstats.total} · {t('tasks.statOk')} {fstats.done} · {t('tasks.statErr')} {fstats.error}
+              {fstats.total > 0 && <> · {t('tasks.avgDuration')} {(fstats.avg_duration_ms / 1000).toFixed(1)}s · {t('tasks.maxDuration')} {(fstats.max_duration_ms / 1000).toFixed(1)}s</>}
+            </p>
+          )}
 
           {loadErr && <p className="mb-3 text-xs text-destructive">{t('tasks.loadFailed')}{loadErr}</p>}
 
@@ -391,6 +488,51 @@ function TasksPanel() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={clearOpen} onOpenChange={setClearOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('tasks.clearTitle')}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="clearMode" checked={clearMode === 'filtered'}
+                onChange={() => { setClearMode('filtered'); setClearPreview(null) }} />
+              {t('tasks.clearFiltered')}
+              {clearMode === 'filtered' && data && <span className="text-muted-foreground">({t('tasks.filtered')}: {data.total})</span>}
+            </label>
+            <label className="flex cursor-pointer flex-wrap items-center gap-2">
+              <input type="radio" name="clearMode" checked={clearMode === 'before'}
+                onChange={() => { setClearMode('before'); setClearPreview(null) }} />
+              {t('tasks.clearBefore')}
+              <Input type="date" className="h-8 w-[150px] px-2 text-xs" value={clearBeforeDate}
+                onChange={(e) => { setClearBeforeDate(e.target.value); setClearPreview(null) }} />
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-destructive">
+              <input type="radio" name="clearMode" checked={clearMode === 'all'}
+                onChange={() => { setClearMode('all'); setClearPreview(null) }} />
+              {t('tasks.clearAll')}
+            </label>
+            {clearMode === 'all' && (
+              <Input className="h-8 px-2 text-xs" placeholder={t('tasks.clearConfirmAll')}
+                value={clearConfirm} onChange={(e) => setClearConfirm(e.target.value)} />
+            )}
+            {clearPreview && (
+              <p className="text-xs text-muted-foreground">
+                {t('tasks.clearPreview').replace('{n}', String(clearPreview.matched)).replace('{total}', String(clearPreview.total))}
+              </p>
+            )}
+            {clearErr && <p className="text-xs text-destructive">{clearErr}</p>}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setClearOpen(false)}>{t('plat.cancel')}</Button>
+            <Button variant="outline" size="sm" onClick={loadClearPreview}>{t('tasks.clear')}</Button>
+            <Button variant="destructive" size="sm" disabled={clearBusy || !clearPreview || clearPreview.matched === 0 || (clearMode === 'all' && clearConfirm !== 'CLEAR')} onClick={doClear}>
+              {t('tasks.clear')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

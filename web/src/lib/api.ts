@@ -209,7 +209,8 @@ export interface TaskPage {
   page_size: number
   pages: number
   stats: { total: number; error: number; done: number }
-  options: { platforms: string[]; statuses: string[] }
+  filtered_stats: { total: number; error: number; done: number; avg_duration_ms: number; max_duration_ms: number }
+  options: { platforms: string[]; statuses: string[]; models: string[]; client_names: string[]; consumers: string[] }
 }
 
 export interface TaskQuery {
@@ -219,8 +220,28 @@ export interface TaskQuery {
   platform?: string
   q?: string
   since?: number
+  until?: number
+  clientName?: string
+  consumer?: string
+  model?: string
+  minDurationMs?: number
   sort?: 'ts' | 'duration_ms'
   order?: 'asc' | 'desc'
+}
+
+export interface TaskClearReq {
+  mode: 'all' | 'filtered' | 'before'
+  before?: number
+  confirm?: string
+  status?: string
+  platform?: string
+  q?: string
+  since?: number
+  until?: number
+  clientName?: string
+  consumer?: string
+  model?: string
+  minDurationMs?: number
 }
 
 /** 平台级 cookie 明细（细颗粒度登录态面板） */
@@ -311,10 +332,47 @@ export const api = {
     if (query.platform) p.set('platform', query.platform)
     if (query.q?.trim()) p.set('q', query.q.trim())
     if (query.since) p.set('since', String(query.since))
+    if (query.until) p.set('until', String(query.until))
+    if (query.clientName) p.set('client_name', query.clientName)
+    if (query.consumer) p.set('consumer', query.consumer)
+    if (query.model) p.set('model', query.model)
+    if (query.minDurationMs) p.set('min_duration_ms', String(query.minDurationMs))
     if (query.sort) p.set('sort', query.sort)
     if (query.order) p.set('order', query.order)
     return j<TaskPage>(`/api/tasks?${p.toString()}`)
   },
+  tasksExport: async (query: TaskQuery = {}) => {
+    const p = new URLSearchParams()
+    if (query.status) p.set('status', query.status)
+    if (query.platform) p.set('platform', query.platform)
+    if (query.q?.trim()) p.set('q', query.q.trim())
+    if (query.since) p.set('since', String(query.since))
+    if (query.until) p.set('until', String(query.until))
+    if (query.clientName) p.set('client_name', query.clientName)
+    if (query.consumer) p.set('consumer', query.consumer)
+    if (query.model) p.set('model', query.model)
+    if (query.minDurationMs) p.set('min_duration_ms', String(query.minDurationMs))
+    const rows = await j<TaskLog[]>(`/api/tasks/export?${p.toString()}`)
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `tasks-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  },
+  tasksClearPreview: (req: TaskClearReq) => j<{ matched: number; total: number }>('/api/tasks/clear-preview', json({
+    mode: req.mode, before: req.before ?? 0, confirm: req.confirm ?? '',
+    status: req.status ?? '', platform: req.platform ?? '', q: req.q ?? '',
+    since: req.since ?? 0, until: req.until ?? 0, client_name: req.clientName ?? '',
+    consumer: req.consumer ?? '', model: req.model ?? '', min_duration_ms: req.minDurationMs ?? 0,
+  })),
+  tasksClear: (req: TaskClearReq) => j<{ deleted: number; remaining: number }>('/api/tasks/clear', json({
+    mode: req.mode, before: req.before ?? 0, confirm: req.confirm ?? '',
+    status: req.status ?? '', platform: req.platform ?? '', q: req.q ?? '',
+    since: req.since ?? 0, until: req.until ?? 0, client_name: req.clientName ?? '',
+    consumer: req.consumer ?? '', model: req.model ?? '', min_duration_ms: req.minDurationMs ?? 0,
+  })),
   // 细颗粒度：per-platform 登录态
   statePlatforms: () => j<{ ok: boolean; platforms: PlatformCookieInfo[] }>('/api/state/platforms'),
   exportPlatform: (key: string) =>

@@ -81,32 +81,67 @@ def log_task(platform: str, status: str,
     return tid
 
 
-def task_log(limit: int = 0, status: str = "") -> list[dict]:
-    """任务记录：最新在前；limit>0 只返回最近 N 条；status!=\"\" 只返回该状态。
-
-    前端按页拉取 + 只看失败都在服务端过滤，不再把上万条全量下发轮询。
-    """
-    with _LOG_LOCK:
-        rows = list(_LOG)
-    if status:
-        rows = [r for r in rows if r.get("status") == status]
-    return rows[:limit] if limit > 0 else rows
-
-
 _SORT_FIELDS = {"ts", "duration_ms"}
 
 
+def _apply_filters(rows: list[dict], *, status: str = "", platform: str = "", q: str = "",
+                   since: float = 0, until: float = 0, client_name: str = "",
+                   consumer: str = "", model: str = "", min_duration_ms: int = 0) -> list[dict]:
+    """统一筛选口径（分页查询、清理预览、导出共用，避免三处条件不一致）。"""
+    out = rows
+    if status:
+        out = [r for r in out if r.get("status") == status]
+    if platform:
+        out = [r for r in out if r.get("platform") == platform]
+    if client_name:
+        out = [r for r in out if r.get("client_name") == client_name]
+    if consumer:
+        out = [r for r in out if r.get("consumer") == consumer]
+    if model:
+        out = [r for r in out if r.get("model") == model]
+    if since:
+        out = [r for r in out if float(r.get("ts") or 0) >= since]
+    if until:
+        out = [r for r in out if float(r.get("ts") or 0) <= until]
+    if min_duration_ms:
+        out = [r for r in out if int(r.get("duration_ms") or 0) >= min_duration_ms]
+    if q:
+        needle = q.lower()
+        def _hit(r: dict) -> bool:
+            return needle in " ".join(str(r.get(k) or "") for k in
+                                       ("consumer", "client_name", "platform", "model", "error", "url")).lower()
+        out = [r for r in out if _hit(r)]
+    return out
+
+
+def _filter_stats(rows: list[dict]) -> dict:
+    total = len(rows)
+    err = sum(1 for r in rows if r.get("status") == "error")
+    durations = [int(r.get("duration_ms") or 0) for r in rows]
+    return {
+        "total": total,
+        "error": err,
+        "done": total - err,
+        "avg_duration_ms": round(sum(durations) / total) if total else 0,
+        "max_duration_ms": max(durations) if durations else 0,
+    }
+
+
 def query_tasks(page: int = 1, page_size: int = 50, *, status: str = "",
-                platform: str = "", q: str = "", since: float = 0,
+                platform: str = "", q: str = "", since: float = 0, until: float = 0,
+                client_name: str = "", consumer: str = "", model: str = "",
+                min_duration_ms: int = 0,
                 sort: str = "ts", order: str = "desc") -> dict:
     """管理面板分页查询：筛选/搜索/排序都在服务端，返回当前页 + 总数 + 全局统计。
 
     - page/page_size：1 起；page_size 上限 200
     - status/platform：精确过滤（空=全部）
     - q：关键词，匹配 consumer/client_name/platform/model/error/url
-    - since：只看 ts >= since 的记录（前端「时间范围」用）
+    - since/until：时间区间（含端点）；client_name/consumer/model：精确过滤
+    - min_duration_ms：最小耗时（毫秒）
     - sort=ts|duration_ms，order=asc|desc（默认最新在前）
-    - stats/options 始终基于**全部日志**，不受当前筛选影响
+    - stats 是全部日志统计（不受筛选影响）；filtered_stats 是筛选后统计
+    - options.models/client_names/consumers 供前端下拉（基于全量、去重排序）
     """
     page = max(1, int(page or 1))
     page_size = min(200, max(1, int(page_size or 50)))
@@ -116,20 +151,14 @@ def query_tasks(page: int = 1, page_size: int = 50, *, status: str = "",
     err_all = sum(1 for r in all_rows if r.get("status") == "error")
     platforms = sorted({r.get("platform", "") for r in all_rows if r.get("platform")})
     statuses = sorted({r.get("status", "") for r in all_rows if r.get("status")})
+    models = sorted({r.get("model", "") for r in all_rows if r.get("model")})
+    client_names = sorted({r.get("client_name", "") for r in all_rows if r.get("client_name")})
+    consumers = sorted({r.get("consumer", "") for r in all_rows if r.get("consumer")})
 
-    rows = all_rows
-    if status:
-        rows = [r for r in rows if r.get("status") == status]
-    if platform:
-        rows = [r for r in rows if r.get("platform") == platform]
-    if since:
-        rows = [r for r in rows if float(r.get("ts") or 0) >= since]
-    if q:
-        needle = q.lower()
-        def _hit(r: dict) -> bool:
-            return needle in " ".join(str(r.get(k) or "") for k in
-                                       ("consumer", "client_name", "platform", "model", "error", "url")).lower()
-        rows = [r for r in rows if _hit(r)]
+    rows = _apply_filters(all_rows, status=status, platform=platform, q=q, since=since,
+                          until=until, client_name=client_name, consumer=consumer,
+                          model=model, min_duration_ms=min_duration_ms)
+    filtered_stats = _filter_stats(rows)
     field = sort if sort in _SORT_FIELDS else "ts"
     rows = sorted(rows, key=lambda r: float(r.get(field) or 0), reverse=(order != "asc"))
     total = len(rows)
@@ -143,8 +172,68 @@ def query_tasks(page: int = 1, page_size: int = 50, *, status: str = "",
         "page_size": page_size,
         "pages": pages,
         "stats": {"total": total_all, "error": err_all, "done": total_all - err_all},
-        "options": {"platforms": platforms, "statuses": statuses},
+        "filtered_stats": filtered_stats,
+        "options": {
+            "platforms": platforms, "statuses": statuses, "models": models,
+            "client_names": client_names, "consumers": consumers,
+        },
     }
+
+
+def export_tasks(**filters) -> list[dict]:
+    """按与列表相同的筛选导出全部命中记录（最新在前）。"""
+    with _LOG_LOCK:
+        rows = list(_LOG)
+    return _apply_filters(rows, **filters)
+
+
+def clear_tasks(*, mode: str = "all", before: float = 0, confirm: str = "",
+                **filters) -> dict:
+    """清理任务记录（落盘前先预览命中数，前端二次确认后调用）。
+
+    mode:
+      - all：清空全部（confirm 必须为 "CLEAR"）
+      - filtered：删除当前筛选命中的记录（filters 同 query_tasks 的筛选参数）
+      - before：删除 ts < before 的记录（按日期批量清理；before 必填）
+    返回 {deleted, remaining}。
+    """
+    if mode == "all" and confirm != "CLEAR":
+        raise ValueError('清空全部需要 confirm="CLEAR"')
+    if mode == "before" and not before:
+        raise ValueError("按日期清理需要 before 时间戳")
+    if mode not in {"all", "filtered", "before"}:
+        raise ValueError(f"未知清理模式: {mode}")
+    with _LOG_LOCK:
+        if mode == "all":
+            deleted = len(_LOG)
+            _LOG.clear()
+        elif mode == "before":
+            keep = [r for r in _LOG if float(r.get("ts") or 0) >= before]
+            deleted = len(_LOG) - len(keep)
+            _LOG[:] = keep
+        else:
+            hit_ids = {r.get("task_id") for r in _apply_filters(list(_LOG), **filters)}
+            keep = [r for r in _LOG if r.get("task_id") not in hit_ids]
+            deleted = len(_LOG) - len(keep)
+            _LOG[:] = keep
+        remaining = len(_LOG)
+    _persist_log()
+    return {"deleted": deleted, "remaining": remaining}
+
+
+def preview_clear(*, mode: str = "all", before: float = 0, **filters) -> dict:
+    """清理预览：返回将删除的条数（前端确认弹窗展示）。"""
+    with _LOG_LOCK:
+        rows = list(_LOG)
+    if mode == "all":
+        hit = len(rows)
+    elif mode == "before":
+        hit = sum(1 for r in rows if float(r.get("ts") or 0) < before) if before else 0
+    elif mode == "filtered":
+        hit = len(_apply_filters(rows, **filters))
+    else:
+        raise ValueError(f"未知清理模式: {mode}")
+    return {"matched": hit, "total": len(rows)}
 
 
 # 启动时加载历史日志（必须在 _LOG 定义之后）
